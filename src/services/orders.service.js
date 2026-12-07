@@ -220,7 +220,9 @@ export class OrdersService {
     try {
       if (!this.#repository.isValidId(id)) throw new AppError(ERRORS.INVALID_ID);
       this.#documents.assertReceived(file, UPLOAD_FIELDS.PROOF);
-      if (type !== undefined && type !== DOCUMENT_TYPES.DELIVERY_PROOF) {
+      // Un formulario HTML envía el campo vacío cuando no se elige un valor: cuenta como ausente
+      const sinTipo = type === undefined || type === '';
+      if (!sinTipo && type !== DOCUMENT_TYPES.DELIVERY_PROOF) {
         throw new AppError(
           ERRORS.INVALID_DOCUMENT_TYPE,
           `El campo type es opcional en este endpoint; si se envía, debe ser ${DOCUMENT_TYPES.DELIVERY_PROOF}`,
@@ -248,7 +250,9 @@ export class OrdersService {
       this.#logger.info(
         `Comprobante asociado al pedido ${id}: archivo ${document.fileName} (${document.size} bytes)${reemplazo}`,
       );
-      return result.order;
+      // El comprobante ya quedó registrado y el archivo anterior, borrado: si esta lectura
+      // falla, la respuesta es un error, pero el archivo y su registro siguen coincidiendo
+      return await this.#repository.getById(id);
     } catch (error) {
       await this.#documents.discard(file);
       throw error;

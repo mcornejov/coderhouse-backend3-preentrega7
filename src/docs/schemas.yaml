@@ -208,7 +208,7 @@ components:
         type:
           type: string
           enum: [delivery_proof]
-          description: Opcional. El comprobante siempre se guarda como `delivery_proof`; si se envía otro valor, la carga se rechaza.
+          description: Opcional (vacío cuenta como no enviado). El comprobante siempre se guarda como `delivery_proof`; si se envía otro valor, la carga se rechaza.
 
     # ---------- Usuarios ----------
     User:

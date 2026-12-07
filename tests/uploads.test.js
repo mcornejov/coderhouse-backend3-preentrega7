@@ -503,11 +503,13 @@ describe('Carga de archivos', () => {
         expect(enLaBase.proof).to.have.all.keys(DOCUMENT_KEYS);
       });
 
-      it('acepta el campo type cuando vale delivery_proof', async () => {
-        const response = await subir().field('type', DOCUMENT_TYPES.DELIVERY_PROOF);
+      it('acepta el campo type cuando vale delivery_proof o viene vacío', async () => {
+        for (const type of [DOCUMENT_TYPES.DELIVERY_PROOF, '']) {
+          const response = await subir().field('type', type);
 
-        expect(response.status).to.equal(200);
-        expect(response.body.payload.proof.type).to.equal('delivery_proof');
+          expect(response.status, JSON.stringify(type)).to.equal(200);
+          expect(response.body.payload.proof.type).to.equal('delivery_proof');
+        }
       });
 
       it('una carga nueva reemplaza al comprobante anterior y borra su archivo', async () => {
@@ -630,6 +632,30 @@ describe('Carga de archivos', () => {
 
         expect((await request(app).get(`/api/orders/${pedido._id}`)).body.payload.proof).to.deep.equal(anterior);
         expect(storedFiles()).to.deep.equal([`proofs/${anterior.fileName}`]);
+      });
+
+      it('si el comprobante se registra y falla la lectura final, el registro y el archivo siguen coincidiendo', async () => {
+        const anterior = (await subir()).body.payload.proof;
+        const leer = ordersRepository.getById.bind(ordersRepository);
+        let lecturas = 0;
+        // La primera lectura comprueba que el pedido existe; la segunda arma la respuesta
+        const restaurar = replaceMethod(ordersRepository, 'getById', async (id) => {
+          lecturas += 1;
+          if (lecturas === 2) throw new Error('conexión perdida');
+          return leer(id);
+        });
+
+        let response;
+        try {
+          response = await subir(FIXTURES.PDF);
+        } finally {
+          restaurar();
+        }
+
+        expect(response.status).to.equal(500);
+        const { proof } = (await request(app).get(`/api/orders/${pedido._id}`)).body.payload;
+        expect(proof.fileName).to.not.equal(anterior.fileName);
+        expect(storedFiles()).to.deep.equal([`proofs/${proof.fileName}`]);
       });
     });
   });

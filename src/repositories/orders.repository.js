@@ -82,11 +82,12 @@ export class OrdersRepository {
   }
 
   /**
-   * Registra el comprobante de un pedido y devuelve también el que tenía antes: se obtiene en
-   * la misma operación, así quien llama sabe exactamente qué archivo quedó reemplazado.
+   * Registra el comprobante de un pedido y devuelve el que tenía antes: se obtiene en la misma
+   * operación, así quien llama sabe exactamente qué archivo quedó reemplazado. Es una sola
+   * escritura: si responde, el comprobante quedó registrado.
    * @param {string} id
    * @param {object} proof metadatos del archivo ya guardado
-   * @returns {Promise<{ order: object, previous: object|null }|null>} null si el pedido no existe
+   * @returns {Promise<{ previous: object|null }|null>} null si el pedido no existe
    */
   async replaceProof(id, proof) {
     const anterior = await this.#model
@@ -95,7 +96,7 @@ export class OrdersRepository {
       .lean();
     if (!anterior) return null;
 
-    return { order: await this.getById(id), previous: anterior.proof ?? null };
+    return { previous: anterior.proof ?? null };
   }
 
   /**

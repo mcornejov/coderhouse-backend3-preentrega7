@@ -148,6 +148,14 @@ describe('Arquitectura por capas', () => {
     }
   });
 
+  it('solo el almacenamiento de archivos escribe o borra en el disco', () => {
+    const conArchivos = archivos
+      .filter((archivo) => importaciones(archivo).some((ruta) => ruta.startsWith('node:fs')))
+      .map((archivo) => archivo.nombre);
+
+    expect(conArchivos).to.deep.equal(['utils/fileStorage.js']);
+  });
+
   it('solo el middleware de errores arma respuestas de error', () => {
     const fueraDeLugar = archivos
       .filter((archivo) => archivo.contenido.includes('RESPONSE_STATUS.ERROR'))

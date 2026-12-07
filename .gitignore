@@ -14,6 +14,11 @@ logs/*
 *.log
 npm-debug.log*
 
+# Archivos subidos por los usuarios: se conservan las carpetas (.gitkeep), nunca su contenido
+uploads/**
+!uploads/**/
+!uploads/**/.gitkeep
+
 # Informe de cobertura de los tests (pnpm coverage)
 coverage/
 

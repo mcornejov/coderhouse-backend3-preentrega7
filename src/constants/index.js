@@ -123,6 +123,61 @@ export const USER_LIMITS = Object.freeze({
   PASSWORD_MAX_BYTES: 72,
 });
 
+/** Tipos de documento que se pueden asociar a una entidad. */
+export const DOCUMENT_TYPES = Object.freeze({
+  USER_DOCUMENT: 'user_document',
+  DRIVER_LICENSE: 'driver_license',
+  DELIVERY_PROOF: 'delivery_proof',
+});
+
+/** Tipos de documento que admite un usuario. El comprobante de entrega pertenece a un pedido. */
+export const USER_DOCUMENT_TYPES = Object.freeze([
+  DOCUMENT_TYPES.USER_DOCUMENT,
+  DOCUMENT_TYPES.DRIVER_LICENSE,
+]);
+
+/** Subcarpeta de la carpeta de cargas donde queda guardado cada tipo de documento. */
+export const UPLOAD_FOLDERS = Object.freeze({
+  [DOCUMENT_TYPES.USER_DOCUMENT]: 'documents',
+  [DOCUMENT_TYPES.DRIVER_LICENSE]: 'licenses',
+  [DOCUMENT_TYPES.DELIVERY_PROOF]: 'proofs',
+});
+
+/** Subcarpeta donde espera un archivo recién recibido, hasta que su carga se valida. */
+export const UPLOAD_TEMP_FOLDER = 'tmp';
+
+/** Carpeta de cargas cuando no se define UPLOADS_DIR. */
+export const DEFAULT_UPLOADS_DIR = 'uploads';
+
+/** Nombre del campo del formulario en que cada endpoint espera el archivo. */
+export const UPLOAD_FIELDS = Object.freeze({
+  DOCUMENT: 'document',
+  PROOF: 'proof',
+});
+
+/** Tipos de archivo permitidos (MIME) y la extensión con que se guarda cada uno. */
+export const UPLOAD_MIME_TYPES = Object.freeze({
+  'application/pdf': '.pdf',
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+});
+
+/** Límites de una carga de archivos. */
+export const UPLOAD_LIMITS = Object.freeze({
+  // Tamaño máximo de un archivo: 5 MB
+  MAX_FILE_SIZE: 5 * 1024 * 1024,
+  // Cada petición lleva un solo archivo
+  MAX_FILES: 1,
+  // Campos de texto que puede traer el formulario, y tamaño máximo de cada valor en bytes
+  MAX_FIELDS: 5,
+  MAX_FIELD_SIZE: 1024,
+  // Largo máximo con que se guarda el nombre original del archivo
+  ORIGINAL_NAME_MAX_LENGTH: 255,
+  // Documentos que puede tener un usuario
+  MAX_USER_DOCUMENTS: 10,
+});
+
 /** Costo del hash de contraseñas (rondas de bcrypt). */
 export const PASSWORD_SALT_ROUNDS = 10;
 

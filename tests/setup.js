@@ -7,6 +7,10 @@
 //   PORT         8081 (los tests no lo abren: importan la app o piden un puerto libre al sistema)
 //   MONGODB_URI  por defecto, un MongoDB en memoria que se crea y se descarta en cada ejecución;
 //                si se define MONGODB_URI_TEST (en el entorno o en .env.test), esa base
+//   UPLOADS_DIR  una carpeta temporal para los archivos subidos, que se elimina al terminar
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import { assertTestDatabase, isTestDatabaseName } from './helpers/environment.js';
@@ -51,6 +55,10 @@ if (externalUri) {
 process.env.NODE_ENV = 'test';
 process.env.PORT = '8081';
 process.env.MONGODB_URI = mongoUri;
+
+// Los archivos que suben los tests nunca llegan a la carpeta uploads/ del proyecto
+const uploadsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shipnow-uploads-'));
+process.env.UPLOADS_DIR = uploadsDir;
 
 // Pasa a true cuando se comprobó que la conexión abierta es la de la base de pruebas
 let testDatabaseConfirmed = false;
@@ -99,6 +107,7 @@ export const mochaHooks = {
         await disconnectDB();
       } finally {
         await mongod?.stop();
+        fs.rmSync(uploadsDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       }
     }
   },

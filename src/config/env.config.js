@@ -1,5 +1,5 @@
 import dotenv from 'dotenv';
-import { ENVIRONMENTS } from '../constants/index.js';
+import { DEFAULT_UPLOADS_DIR, ENVIRONMENTS } from '../constants/index.js';
 
 // Único archivo del proyecto que lee process.env. El resto importa el objeto `config`.
 
@@ -27,7 +27,7 @@ export class ConfigError extends Error {
  * mensaje todo lo que tiene que corregir.
  *
  * @param {Record<string, string|undefined>} env
- * @returns {Readonly<{ port: number, mongoUri: string, nodeEnv: string }>}
+ * @returns {Readonly<{ port: number, mongoUri: string, nodeEnv: string, uploadsDir: string }>}
  * @throws {ConfigError} si falta alguna variable obligatoria o tiene un valor inválido
  */
 export function loadConfig(env) {
@@ -37,6 +37,8 @@ export function loadConfig(env) {
   const port = leer('PORT');
   const mongoUri = leer('MONGODB_URI');
   const nodeEnv = leer('NODE_ENV');
+  // Opcional: carpeta donde se guardan los archivos subidos
+  const uploadsDir = leer('UPLOADS_DIR') || DEFAULT_UPLOADS_DIR;
 
   if (!port) {
     problemas.push('Falta PORT: puerto donde escucha el servidor (por ejemplo, 8080).');
@@ -67,7 +69,7 @@ export function loadConfig(env) {
     );
   }
 
-  return Object.freeze({ port: Number(port), mongoUri, nodeEnv });
+  return Object.freeze({ port: Number(port), mongoUri, nodeEnv, uploadsDir });
 }
 
 // Se evalúa al importar el módulo: si la configuración es inválida, el error se lanza

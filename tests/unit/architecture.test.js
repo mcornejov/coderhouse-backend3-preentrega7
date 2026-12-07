@@ -219,6 +219,12 @@ describe('Constantes del dominio', () => {
       'DELIVERY_STATUS_FOR_ORDER',
       'DELIVERY_FINAL_STATUSES',
       'MOCK_LIMITS',
+      'DOCUMENT_TYPES',
+      'USER_DOCUMENT_TYPES',
+      'UPLOAD_FOLDERS',
+      'UPLOAD_FIELDS',
+      'UPLOAD_MIME_TYPES',
+      'UPLOAD_LIMITS',
     ];
     for (const nombre of diccionarios) {
       expect(Object.isFrozen(constants[nombre]), nombre).to.equal(true);
@@ -244,6 +250,26 @@ describe('Constantes del dominio', () => {
     ]);
     expect(Object.values(constants.DELIVERY_STATUS)).to.include.members(['pending', 'assigned']);
     expect(Object.values(constants.DELIVERY_PRIORITY)).to.deep.equal(['low', 'normal', 'high']);
+  });
+
+  it('definen los tipos de documento, la carpeta de cada uno y los límites de una carga', () => {
+    expect(constants.DOCUMENT_TYPES).to.deep.equal({
+      USER_DOCUMENT: 'user_document',
+      DRIVER_LICENSE: 'driver_license',
+      DELIVERY_PROOF: 'delivery_proof',
+    });
+    expect(constants.UPLOAD_FOLDERS).to.deep.equal({
+      user_document: 'documents',
+      driver_license: 'licenses',
+      delivery_proof: 'proofs',
+    });
+    expect(Object.keys(constants.UPLOAD_MIME_TYPES)).to.deep.equal([
+      'application/pdf',
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+    ]);
+    expect(constants.UPLOAD_LIMITS.MAX_FILE_SIZE).to.equal(5 * 1024 * 1024);
   });
 
   it('ningún rol, estado o prioridad se asigna ni se compara con un texto escrito a mano', () => {

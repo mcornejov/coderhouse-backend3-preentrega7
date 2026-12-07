@@ -20,7 +20,16 @@ describe('Configuración de entorno', () => {
       port: 8080,
       mongoUri: 'mongodb://127.0.0.1:27017/shipnow',
       nodeEnv: 'development',
+      uploadsDir: 'uploads',
     });
+  });
+
+  it('UPLOADS_DIR es opcional: por defecto la carpeta de cargas es uploads', () => {
+    expect(loadConfig(VALID_ENV).uploadsDir).to.equal('uploads');
+    expect(loadConfig({ ...VALID_ENV, UPLOADS_DIR: '   ' }).uploadsDir).to.equal('uploads');
+    expect(loadConfig({ ...VALID_ENV, UPLOADS_DIR: '/var/shipnow/archivos' }).uploadsDir).to.equal(
+      '/var/shipnow/archivos',
+    );
   });
 
   it('entrega el puerto como número', () => {

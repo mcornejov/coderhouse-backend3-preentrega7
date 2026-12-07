@@ -28,6 +28,12 @@ export class OrdersController {
   changeStatus = async (req, res) => {
     sendSuccess(res, await this.#service.changeStatus(req.params.oid, req.body));
   };
+
+  // El archivo llega en req.file: lo dejó ahí el middleware de carga que el router pone antes
+  uploadProof = async (req, res) => {
+    const carga = { file: req.file, type: req.body?.type };
+    sendSuccess(res, await this.#service.addProof(req.params.oid, carga));
+  };
 }
 
 export const ordersController = new OrdersController(ordersService);

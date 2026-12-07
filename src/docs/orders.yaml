@@ -190,3 +190,124 @@ paths:
           $ref: '#/components/responses/UnsupportedMediaType'
         '500':
           $ref: '#/components/responses/ServerError'
+
+  /api/orders/{oid}/proof:
+    parameters:
+      - $ref: '#/components/parameters/OrderId'
+    post:
+      tags: [Orders]
+      summary: Subir el comprobante de entrega de un pedido
+      operationId: uploadOrderProof
+      description: |
+        Recibe un archivo en un formulario `multipart/form-data` y lo asocia al pedido como su
+        comprobante de entrega (por ejemplo, la foto del paquete entregado o la guía firmada).
+
+        - **Campo del archivo:** `proof`. Un solo archivo por petición.
+        - **Campos adicionales:** ninguno obligatorio. El tipo de documento es siempre
+          `delivery_proof`; `type` se puede omitir.
+        - **Archivos permitidos:** PDF, JPEG, PNG o WebP, de hasta 5 MB.
+
+        El archivo queda en `uploads/proofs` con un nombre generado por el servidor, y en el
+        pedido se registran solo sus metadatos (`proof`). Un pedido tiene un solo comprobante:
+        una carga nueva reemplaza a la anterior y borra su archivo. Subir el comprobante no
+        cambia el estado del pedido, y un pedido `cancelled` no lo admite.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/OrderProofUpload'
+            encoding:
+              proof:
+                contentType: application/pdf, image/jpeg, image/png, image/webp
+      responses:
+        '200':
+          description: Comprobante guardado; se devuelve el pedido con su comprobante.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderResponse'
+              example:
+                status: success
+                payload:
+                  _id: 6b0d513fc67316526a3a14f8
+                  customer:
+                    _id: 6b0d513fc67316526a3a14f6
+                    firstName: Camila
+                    lastName: Torres
+                    email: camila.torres@test.com
+                  items:
+                    - name: Caja mediana
+                      quantity: 2
+                      price: 1500
+                  deliveryAddress: Av. Providencia 1234, Santiago
+                  total: 3000
+                  status: delivered
+                  priority: high
+                  proof:
+                    originalName: entrega-firmada.jpg
+                    fileName: 1796613342324-f152822518dc94d3.jpg
+                    path: uploads/proofs/1796613342324-f152822518dc94d3.jpg
+                    mimeType: image/jpeg
+                    size: 183540
+                    type: delivery_proof
+                    uploadedAt: '2026-12-07T10:21:05.118Z'
+                  createdAt: '2026-11-30T10:34:39.208Z'
+                  updatedAt: '2026-12-07T10:21:05.121Z'
+        '400':
+          description: Identificador inválido, falta el archivo, el archivo viene en otro campo, o se envió un `type` distinto de `delivery_proof`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                FILE_REQUIRED:
+                  summary: La petición no trae un archivo
+                  value:
+                    status: error
+                    error: FILE_REQUIRED
+                    message: 'Falta el archivo: se envía en el campo proof de un formulario multipart/form-data'
+                UNEXPECTED_FILE_FIELD:
+                  summary: El archivo viene en un campo que no es proof
+                  value:
+                    status: error
+                    error: UNEXPECTED_FILE_FIELD
+                    message: Se espera un solo archivo, en el campo proof
+                INVALID_DOCUMENT_TYPE:
+                  summary: Se envió un type que no es delivery_proof
+                  value:
+                    status: error
+                    error: INVALID_DOCUMENT_TYPE
+                    message: El campo type es opcional en este endpoint; si se envía, debe ser delivery_proof
+                INVALID_ID:
+                  $ref: '#/components/examples/INVALID_ID'
+                BAD_REQUEST:
+                  $ref: '#/components/examples/BAD_REQUEST'
+        '404':
+          description: No existe un pedido con ese identificador.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                ORDER_NOT_FOUND:
+                  $ref: '#/components/examples/ORDER_NOT_FOUND'
+        '409':
+          description: El pedido está cancelado.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                ORDER_ALREADY_CANCELLED:
+                  summary: Pedido cancelado
+                  value:
+                    status: error
+                    error: ORDER_ALREADY_CANCELLED
+                    message: El pedido fue cancelado y no admite un comprobante de entrega
+        '413':
+          $ref: '#/components/responses/FileTooLarge'
+        '415':
+          $ref: '#/components/responses/InvalidFileType'
+        '500':
+          $ref: '#/components/responses/UploadServerError'

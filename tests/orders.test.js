@@ -24,6 +24,7 @@ const ORDER_KEYS = [
   'total',
   'status',
   'priority',
+  'proof',
   'createdAt',
   'updatedAt',
 ];

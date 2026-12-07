@@ -11,6 +11,7 @@ import { ERRORS } from '../src/errors/index.js';
 import UserModel from '../src/models/user.model.js';
 import DeliveryModel from '../src/models/delivery.model.js';
 import { usersRepository } from '../src/repositories/users.repository.js';
+import { ordersRepository } from '../src/repositories/orders.repository.js';
 import {
   DELIVERY_STATUS,
   DOCUMENT_TYPES,
@@ -406,7 +407,10 @@ describe('Documentación Swagger (/api/docs)', () => {
         ({ operation }) => operation.requestBody?.content[MULTIPART_TYPE],
       );
 
-      expect(cargas.map(({ id }) => id)).to.have.members(['POST /api/users/{uid}/documents']);
+      expect(cargas.map(({ id }) => id)).to.have.members([
+        'POST /api/users/{uid}/documents',
+        'POST /api/orders/{oid}/proof',
+      ]);
       for (const { id, ruta, method, operation } of cargas) {
         const { schema, encoding } = operation.requestBody.content[MULTIPART_TYPE];
         let peticion = request(app)[method](ruta.replace(/\{(\w+)\}/g, (_, nombre) => ids[nombre]));
@@ -434,9 +438,12 @@ describe('Documentación Swagger (/api/docs)', () => {
 
       expect(schemas.DocumentType.enum).to.deep.equal(Object.values(DOCUMENT_TYPES));
       expect(schemas.UserDocumentType.enum).to.deep.equal([...USER_DOCUMENT_TYPES]);
+      expect(schemas.OrderProofUpload.properties.type.enum).to.deep.equal([DOCUMENT_TYPES.DELIVERY_PROOF]);
       expect(schemas.User.properties.documents.maxItems).to.equal(UPLOAD_LIMITS.MAX_USER_DOCUMENTS);
-      expect(schemas.Document.properties.mimeType.enum).to.deep.equal(Object.keys(UPLOAD_MIME_TYPES));
-      expect(schemas.Document.properties.size.maximum).to.equal(UPLOAD_LIMITS.MAX_FILE_SIZE);
+      for (const nombre of ['Document', 'OrderProof']) {
+        expect(schemas[nombre].properties.mimeType.enum, nombre).to.deep.equal(Object.keys(UPLOAD_MIME_TYPES));
+        expect(schemas[nombre].properties.size.maximum, nombre).to.equal(UPLOAD_LIMITS.MAX_FILE_SIZE);
+      }
       // Cada tipo de documento de usuario documentado se acepta
       const cliente = await crearCliente();
       for (const type of schemas.UserDocumentType.enum) {
@@ -719,6 +726,16 @@ describe('Documentación Swagger (/api/docs)', () => {
           }
           return subir();
         },
+        ...cargasDe('POST /api/orders/{oid}/proof', {
+          campo: 'proof',
+          campos: {},
+          destino: async () => `/api/orders/${(await crearPedido())._id}/proof`,
+          inexistente: ['ORDER_NOT_FOUND', `/api/orders/${UNKNOWN_ID}/proof`],
+          tipoInvalido: DOCUMENT_TYPES.USER_DOCUMENT,
+          repository: [ordersRepository, 'replaceProof'],
+        }),
+        'POST /api/orders/{oid}/proof ORDER_ALREADY_CANCELLED': async () =>
+          request(app).post(`/api/orders/${(await pedidoCancelado())._id}/proof`).attach('proof', FIXTURES.PNG),
       };
 
       const documentados = documentedErrors().filter(({ value }) => !NO_PROVOCABLES.includes(value.error));

@@ -146,6 +146,44 @@ components:
         type: user_document
         uploadedAt: '2026-12-07T10:15:42.270Z'
 
+    OrderProof:
+      type: object
+      nullable: true
+      description: |
+        Comprobante de entrega de un pedido, con los mismos campos que `Document` y `type`
+        siempre `delivery_proof`. Es `null` mientras no se haya subido uno.
+        (Se define aparte porque en OpenAPI 3.0 un valor que admite `null` debe declarar su tipo.)
+      required: [originalName, fileName, path, mimeType, size, type, uploadedAt]
+      properties:
+        originalName:
+          type: string
+          maxLength: 255
+        fileName:
+          type: string
+        path:
+          type: string
+        mimeType:
+          type: string
+          enum: [application/pdf, image/jpeg, image/png, image/webp]
+        size:
+          type: integer
+          minimum: 1
+          maximum: 5242880
+        type:
+          type: string
+          enum: [delivery_proof]
+        uploadedAt:
+          type: string
+          format: date-time
+      example:
+        originalName: entrega-firmada.jpg
+        fileName: 1796613342324-f152822518dc94d3.jpg
+        path: uploads/proofs/1796613342324-f152822518dc94d3.jpg
+        mimeType: image/jpeg
+        size: 183540
+        type: delivery_proof
+        uploadedAt: '2026-12-07T10:21:05.118Z'
+
     UserDocumentUpload:
       type: object
       description: Formulario `multipart/form-data` para subir un documento de un usuario.
@@ -157,6 +195,20 @@ components:
           type: string
           format: binary
           description: El archivo. PDF, JPEG, PNG o WebP de hasta 5 MB.
+
+    OrderProofUpload:
+      type: object
+      description: Formulario `multipart/form-data` para subir el comprobante de un pedido.
+      required: [proof]
+      properties:
+        proof:
+          type: string
+          format: binary
+          description: El archivo. PDF, JPEG, PNG o WebP de hasta 5 MB.
+        type:
+          type: string
+          enum: [delivery_proof]
+          description: Opcional. El comprobante siempre se guarda como `delivery_proof`; si se envía otro valor, la carga se rechaza.
 
     # ---------- Usuarios ----------
     User:
@@ -343,7 +395,7 @@ components:
     Order:
       type: object
       description: Pedido de un cliente.
-      required: [_id, customer, items, deliveryAddress, total, status, priority, createdAt, updatedAt]
+      required: [_id, customer, items, deliveryAddress, total, status, priority, proof, createdAt, updatedAt]
       properties:
         _id:
           $ref: '#/components/schemas/ObjectId'
@@ -363,6 +415,8 @@ components:
           $ref: '#/components/schemas/OrderStatus'
         priority:
           $ref: '#/components/schemas/Priority'
+        proof:
+          $ref: '#/components/schemas/OrderProof'
         createdAt:
           type: string
           format: date-time
@@ -384,6 +438,7 @@ components:
         total: 3000
         status: created
         priority: high
+        proof: null
         createdAt: '2026-11-30T10:34:39.208Z'
         updatedAt: '2026-11-30T10:34:39.208Z'
 

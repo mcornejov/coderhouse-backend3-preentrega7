@@ -1,14 +1,17 @@
 import { ordersRepository } from '../repositories/orders.repository.js';
 import { usersRepository } from '../repositories/users.repository.js';
 import { deliveriesRepository } from '../repositories/deliveries.repository.js';
+import { documentsService } from './documents.service.js';
 import {
   DEFAULT_ORDER_STATUS,
   DELIVERY_FINAL_STATUSES,
   DELIVERY_PRIORITY,
   DELIVERY_STATUS_FOR_ORDER,
+  DOCUMENT_TYPES,
   ORDER_LIMITS,
   ORDER_STATUS,
   ORDER_TRANSITIONS,
+  UPLOAD_FIELDS,
   USER_ROLES,
 } from '../constants/index.js';
 import { AppError, ERRORS } from '../errors/index.js';
@@ -40,20 +43,29 @@ export class OrdersService {
   #users;
   #deliveries;
   #logger;
+  #documents;
 
   /**
    * @param {object} repository objeto con la interfaz de OrdersRepository
-   * @param {{ usersRepository: object, deliveriesRepository: object, logger?: object }} dependencias
-   *   `logger`: destino del registro de eventos; por defecto, el logger de la aplicación
+   * @param {{ usersRepository: object, deliveriesRepository: object, logger?: object,
+   *   documents?: object }} dependencias
+   *   `logger`: destino del registro de eventos; por defecto, el logger de la aplicación.
+   *   `documents`: service que guarda los archivos subidos; por defecto, el de la aplicación.
    */
   constructor(
     repository,
-    { usersRepository: users, deliveriesRepository: deliveries, logger = appLogger },
+    {
+      usersRepository: users,
+      deliveriesRepository: deliveries,
+      logger = appLogger,
+      documents = documentsService,
+    },
   ) {
     this.#repository = repository;
     this.#users = users;
     this.#deliveries = deliveries;
     this.#logger = logger;
+    this.#documents = documents;
   }
 
   /**
@@ -189,6 +201,58 @@ export class OrdersService {
 
     this.#logger.info(`Pedido ${id}: estado ${actual} → ${nuevo}`);
     return actualizado;
+  }
+
+  /**
+   * Asocia un comprobante de entrega a un pedido. El archivo ya fue recibido por el middleware
+   * de carga: aquí se valida la petición, el archivo pasa a la carpeta de comprobantes y sus
+   * metadatos quedan registrados en el pedido. Un pedido tiene un solo comprobante: una carga
+   * nueva reemplaza a la anterior. Subir el comprobante no cambia el estado del pedido.
+   *
+   * @param {string} id
+   * @param {{ file?: object, type?: unknown }} carga archivo recibido; `type` es opcional y,
+   *   si viene, debe ser el tipo de documento de un comprobante
+   * @returns {Promise<object>} el pedido actualizado, con su comprobante
+   * @throws {AppError} INVALID_ID, FILE_REQUIRED, INVALID_DOCUMENT_TYPE, ORDER_NOT_FOUND,
+   *   ORDER_ALREADY_CANCELLED o UPLOAD_ERROR
+   */
+  async addProof(id, { file, type } = {}) {
+    try {
+      if (!this.#repository.isValidId(id)) throw new AppError(ERRORS.INVALID_ID);
+      this.#documents.assertReceived(file, UPLOAD_FIELDS.PROOF);
+      if (type !== undefined && type !== DOCUMENT_TYPES.DELIVERY_PROOF) {
+        throw new AppError(
+          ERRORS.INVALID_DOCUMENT_TYPE,
+          `El campo type es opcional en este endpoint; si se envía, debe ser ${DOCUMENT_TYPES.DELIVERY_PROOF}`,
+        );
+      }
+
+      const pedido = await this.#repository.getById(id);
+      if (!pedido) throw new AppError(ERRORS.ORDER_NOT_FOUND);
+      if (pedido.status === ORDER_STATUS.CANCELLED) {
+        throw new AppError(
+          ERRORS.ORDER_ALREADY_CANCELLED,
+          'El pedido fue cancelado y no admite un comprobante de entrega',
+        );
+      }
+
+      const guardado = await this.#documents.store(file, DOCUMENT_TYPES.DELIVERY_PROOF, (proof) =>
+        this.#repository.replaceProof(id, proof),
+      );
+      if (!guardado) throw new AppError(ERRORS.ORDER_NOT_FOUND);
+
+      const { document, result } = guardado;
+      const reemplazo = result.previous ? ` (reemplaza a ${result.previous.fileName})` : '';
+      if (result.previous) await this.#documents.remove([result.previous]);
+
+      this.#logger.info(
+        `Comprobante asociado al pedido ${id}: archivo ${document.fileName} (${document.size} bytes)${reemplazo}`,
+      );
+      return result.order;
+    } catch (error) {
+      await this.#documents.discard(file);
+      throw error;
+    }
   }
 
   /** Lleva la entrega del pedido al estado que corresponde y libera al repartidor si terminó. */

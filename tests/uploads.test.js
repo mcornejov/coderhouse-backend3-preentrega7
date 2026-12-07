@@ -5,10 +5,12 @@ import path from 'node:path';
 import request from 'supertest';
 import app from '../src/app.js';
 import UserModel from '../src/models/user.model.js';
+import OrderModel from '../src/models/order.model.js';
 import { usersRepository } from '../src/repositories/users.repository.js';
+import { ordersRepository } from '../src/repositories/orders.repository.js';
 import { fileStorage } from '../src/utils/fileStorage.js';
-import { DOCUMENT_TYPES, UPLOAD_LIMITS } from '../src/constants/index.js';
-import { createUser, expectError } from './helpers/api.js';
+import { DOCUMENT_TYPES, ORDER_STATUS, UPLOAD_LIMITS, USER_ROLES } from '../src/constants/index.js';
+import { changeOrderStatus, createOrder, createUser, expectError } from './helpers/api.js';
 import { UNKNOWN_ID } from './helpers/data.js';
 import { clearDatabase } from './helpers/database.js';
 import { clearUploads, FIXTURES, sizeOf, storedFiles, UPLOADS_DIR } from './helpers/files.js';
@@ -24,6 +26,18 @@ const USER_KEYS = [
   'role',
   'isAvailable',
   'documents',
+  'createdAt',
+  'updatedAt',
+];
+const ORDER_KEYS = [
+  '_id',
+  'customer',
+  'items',
+  'deliveryAddress',
+  'total',
+  'status',
+  'priority',
+  'proof',
   'createdAt',
   'updatedAt',
 ];
@@ -421,4 +435,199 @@ describe('Carga de archivos', () => {
     });
   });
 
+  describe('POST /api/orders/:oid/proof', () => {
+    let pedido;
+    let url;
+
+    const subir = (archivo = FIXTURES.PNG, opciones) => request(app).post(url).attach('proof', archivo, opciones);
+
+    async function expectRejected(response, statusCode, code) {
+      expectError(response, statusCode, code);
+      expect(storedFiles(), 'archivos en el servidor').to.deep.equal([]);
+      const guardado = await request(app).get(`/api/orders/${pedido._id}`);
+      expect(guardado.body.payload.proof, 'comprobante del pedido').to.equal(null);
+    }
+
+    beforeEach(async () => {
+      pedido = await createOrder((await createUser())._id);
+      url = `/api/orders/${pedido._id}/proof`;
+    });
+
+    describe('carga correcta', () => {
+      it('guarda el comprobante en uploads/proofs y registra sus metadatos en el pedido', async () => {
+        const response = await subir();
+
+        expect(response.status).to.equal(200);
+        expect(response.body).to.have.all.keys('status', 'payload');
+        expect(response.body.payload).to.have.all.keys(ORDER_KEYS);
+        expect(response.body.payload._id).to.equal(pedido._id);
+
+        const { proof } = response.body.payload;
+        expect(proof).to.have.all.keys(DOCUMENT_KEYS);
+        expect(proof).to.include({
+          originalName: 'photo.png',
+          mimeType: 'image/png',
+          size: sizeOf(FIXTURES.PNG),
+          type: 'delivery_proof',
+        });
+        expect(proof.fileName).to.match(GENERATED_NAME).and.match(/\.png$/);
+        expect(proof.uploadedAt).to.match(ISO_DATE);
+
+        expect(storedFiles()).to.deep.equal([`proofs/${proof.fileName}`]);
+        expect(proof.path.endsWith(`/proofs/${proof.fileName}`)).to.equal(true);
+        expect(fs.readFileSync(proof.path).equals(fs.readFileSync(FIXTURES.PNG))).to.equal(true);
+      });
+
+      it('el comprobante queda asociado al pedido y no cambia su estado', async () => {
+        const { proof } = (await subir()).body.payload;
+
+        const porId = await request(app).get(`/api/orders/${pedido._id}`);
+        const listado = await request(app).get('/api/orders');
+
+        expect(porId.body.payload.proof).to.deep.equal(proof);
+        expect(porId.body.payload.status).to.equal(ORDER_STATUS.CREATED);
+        expect(listado.body.payload[0].proof).to.deep.equal(proof);
+      });
+
+      it('un pedido nuevo todavía no tiene comprobante: proof es null', async () => {
+        expect(pedido.proof).to.equal(null);
+      });
+
+      it('en la base de datos solo quedan los metadatos del comprobante', async () => {
+        await subir();
+
+        const [enLaBase] = await OrderModel.collection.find({}).toArray();
+        expect(enLaBase.proof).to.have.all.keys(DOCUMENT_KEYS);
+      });
+
+      it('acepta el campo type cuando vale delivery_proof', async () => {
+        const response = await subir().field('type', DOCUMENT_TYPES.DELIVERY_PROOF);
+
+        expect(response.status).to.equal(200);
+        expect(response.body.payload.proof.type).to.equal('delivery_proof');
+      });
+
+      it('una carga nueva reemplaza al comprobante anterior y borra su archivo', async () => {
+        const primero = (await subir()).body.payload.proof;
+        const response = await subir(FIXTURES.PDF);
+
+        expect(response.status).to.equal(200);
+        const segundo = response.body.payload.proof;
+        expect(segundo.fileName).to.not.equal(primero.fileName);
+        expect(segundo.mimeType).to.equal('application/pdf');
+        expect(storedFiles()).to.deep.equal([`proofs/${segundo.fileName}`]);
+      });
+
+      it('registra en el logger el comprobante asociado al pedido', async () => {
+        const { proof } = (await subir()).body.payload;
+
+        const registro = logs.registros.find(({ message }) => message.startsWith('Comprobante asociado'));
+        expect(registro.level).to.equal('info');
+        expect(registro.message).to.equal(
+          `Comprobante asociado al pedido ${pedido._id}: archivo ${proof.fileName} (${proof.size} bytes)`,
+        );
+      });
+    });
+
+    describe('validaciones', () => {
+      it('responde 400 FILE_REQUIRED cuando falta el archivo', async () => {
+        const sinArchivo = await request(app).post(url).field('type', DOCUMENT_TYPES.DELIVERY_PROOF);
+        const sinCuerpo = await request(app).post(url);
+
+        for (const response of [sinArchivo, sinCuerpo]) {
+          await expectRejected(response, 400, 'FILE_REQUIRED');
+          expect(response.body.message).to.include('campo proof');
+        }
+      });
+
+      it('responde 400 UNEXPECTED_FILE_FIELD cuando el archivo viene en el campo de otro endpoint', async () => {
+        const response = await request(app).post(url).attach('document', FIXTURES.PNG);
+
+        await expectRejected(response, 400, 'UNEXPECTED_FILE_FIELD');
+        expect(response.body.message).to.include('campo proof');
+      });
+
+      it('responde 400 INVALID_DOCUMENT_TYPE cuando se envía un type que no es delivery_proof', async () => {
+        const response = await subir().field('type', DOCUMENT_TYPES.USER_DOCUMENT);
+
+        await expectRejected(response, 400, 'INVALID_DOCUMENT_TYPE');
+      });
+
+      it('responde 415 INVALID_FILE_TYPE con un archivo de un tipo no permitido', async () => {
+        await expectRejected(await subir(FIXTURES.TXT), 415, 'INVALID_FILE_TYPE');
+      });
+
+      it('responde 413 FILE_TOO_LARGE cuando el archivo supera los 5 MB', async () => {
+        const response = await subir(Buffer.alloc(UPLOAD_LIMITS.MAX_FILE_SIZE + 1, 1), PDF);
+
+        await expectRejected(response, 413, 'FILE_TOO_LARGE');
+      });
+    });
+
+    describe('existencia y estado del pedido', () => {
+      it('responde 404 ORDER_NOT_FOUND cuando el pedido no existe, y no conserva el archivo', async () => {
+        const response = await request(app).post(`/api/orders/${UNKNOWN_ID}/proof`).attach('proof', FIXTURES.PNG);
+
+        await expectRejected(response, 404, 'ORDER_NOT_FOUND');
+      });
+
+      it('responde 400 INVALID_ID cuando el identificador no es válido', async () => {
+        const response = await request(app).post('/api/orders/abc/proof').attach('proof', FIXTURES.PNG);
+
+        await expectRejected(response, 400, 'INVALID_ID');
+      });
+
+      it('responde 409 ORDER_ALREADY_CANCELLED cuando el pedido está cancelado', async () => {
+        expect((await changeOrderStatus(pedido._id, ORDER_STATUS.CANCELLED)).status).to.equal(200);
+
+        const response = await subir();
+
+        await expectRejected(response, 409, 'ORDER_ALREADY_CANCELLED');
+        expect(response.body.message).to.include('comprobante');
+      });
+
+      it('acepta el comprobante en cualquier otro estado del pedido, sin cambiarlo', async () => {
+        const repartidor = await createUser({ email: 'repartidor@test.com', role: USER_ROLES.DRIVER });
+        await request(app).post('/api/deliveries').send({ order: pedido._id, driver: repartidor._id });
+
+        for (const estado of [ORDER_STATUS.PICKED_UP, ORDER_STATUS.IN_TRANSIT, ORDER_STATUS.DELIVERED]) {
+          expect((await changeOrderStatus(pedido._id, estado)).status, estado).to.equal(200);
+          const response = await subir();
+          expect(response.status, estado).to.equal(200);
+          expect(response.body.payload.status).to.equal(estado);
+        }
+        expect(storedFiles()).to.have.length(1);
+      });
+    });
+
+    describe('fallas al guardar', () => {
+      it('responde 500 UPLOAD_ERROR si no se pueden registrar los metadatos, y borra el archivo ya guardado', async () => {
+        const restaurar = replaceMethod(ordersRepository, 'replaceProof', async () => {
+          throw new Error('conexión perdida');
+        });
+
+        try {
+          await expectRejected(await subir(), 500, 'UPLOAD_ERROR');
+        } finally {
+          restaurar();
+        }
+      });
+
+      it('si la carga nueva falla, el pedido conserva su comprobante anterior y su archivo', async () => {
+        const anterior = (await subir()).body.payload.proof;
+        const restaurar = replaceMethod(ordersRepository, 'replaceProof', async () => {
+          throw new Error('conexión perdida');
+        });
+
+        try {
+          expectError(await subir(FIXTURES.PDF), 500, 'UPLOAD_ERROR');
+        } finally {
+          restaurar();
+        }
+
+        expect((await request(app).get(`/api/orders/${pedido._id}`)).body.payload.proof).to.deep.equal(anterior);
+        expect(storedFiles()).to.deep.equal([`proofs/${anterior.fileName}`]);
+      });
+    });
+  });
 });

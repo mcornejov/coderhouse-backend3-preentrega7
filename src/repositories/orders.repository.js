@@ -82,6 +82,23 @@ export class OrdersRepository {
   }
 
   /**
+   * Registra el comprobante de un pedido y devuelve también el que tenía antes: se obtiene en
+   * la misma operación, así quien llama sabe exactamente qué archivo quedó reemplazado.
+   * @param {string} id
+   * @param {object} proof metadatos del archivo ya guardado
+   * @returns {Promise<{ order: object, previous: object|null }|null>} null si el pedido no existe
+   */
+  async replaceProof(id, proof) {
+    const anterior = await this.#model
+      .findOneAndUpdate({ _id: id }, { $set: { proof } }, { returnDocument: 'before', runValidators: true })
+      .select('proof')
+      .lean();
+    if (!anterior) return null;
+
+    return { order: await this.getById(id), previous: anterior.proof ?? null };
+  }
+
+  /**
    * @param {string|object} id
    * @returns {Promise<void>}
    */

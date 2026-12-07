@@ -54,6 +54,11 @@ corresponde. Cada endpoint documenta sus errores con el código real que devuelv
 | 415 | \`UNSUPPORTED_MEDIA_TYPE\` | El cuerpo viene en una codificación no soportada |
 | 500 | \`INTERNAL_SERVER_ERROR\`, \`DATABASE_ERROR\` | Falla del servidor o de la base de datos |
 
+**Archivos.** \`POST /api/users/{uid}/documents\` y \`POST /api/orders/{oid}/proof\` reciben un
+archivo en un formulario \`multipart/form-data\` (PDF, JPEG, PNG o WebP, de hasta 5 MB). El
+archivo queda en una carpeta del servidor y la API guarda y devuelve solo sus metadatos; los
+archivos no se pueden descargar por la API.
+
 La API no tiene autenticación: todos los endpoints son de acceso libre.
 `.trim();
 

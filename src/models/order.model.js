@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { DELIVERY_PRIORITY, ORDER_LIMITS, ORDER_STATUS } from '../constants/index.js';
+import { documentSchema } from './document.schema.js';
 
 const orderItemSchema = new mongoose.Schema(
   {
@@ -36,6 +37,8 @@ const orderSchema = new mongoose.Schema(
       enum: Object.values(DELIVERY_PRIORITY),
       default: DELIVERY_PRIORITY.NORMAL,
     },
+    // Metadatos del comprobante de entrega; null mientras no se haya subido uno
+    proof: { type: documentSchema, default: null },
   },
   { timestamps: true },
 );

@@ -118,3 +118,6 @@ function single(field) {
 
 /** Recibe el documento de un usuario en el campo `document`. */
 export const uploadUserDocument = single(UPLOAD_FIELDS.DOCUMENT);
+
+/** Recibe el comprobante de un pedido en el campo `proof`. */
+export const uploadOrderProof = single(UPLOAD_FIELDS.PROOF);

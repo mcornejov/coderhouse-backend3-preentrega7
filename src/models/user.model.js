@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { DEFAULT_USER_ROLE, USER_LIMITS, USER_ROLES } from '../constants/index.js';
+import { documentSchema } from './document.schema.js';
 
 // El modelo solo describe la forma del documento. El hash de la contraseña y la
 // verificación de email duplicado se resuelven en el service.
@@ -24,6 +25,8 @@ const userSchema = new mongoose.Schema(
     },
     // Solo tiene sentido para repartidores: indica si puede tomar una entrega nueva
     isAvailable: { type: Boolean, default: true },
+    // Metadatos de los documentos subidos por el usuario (documento de identidad, licencia)
+    documents: { type: [documentSchema], default: [] },
   },
   { timestamps: true },
 );

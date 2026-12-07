@@ -35,6 +35,14 @@ components:
       description: Lo calcula la API a partir del stock; no se envía.
       enum: [available, out_of_stock]
 
+    DocumentType:
+      type: string
+      description: |
+        Tipo de documento de un archivo subido. Define la carpeta del servidor donde queda:
+        `user_document` en `uploads/documents`, `driver_license` en `uploads/licenses` y
+        `delivery_proof` en `uploads/proofs`.
+      enum: [user_document, driver_license, delivery_proof]
+
     # ---------- Respuestas ----------
     SuccessResponse:
       type: object
@@ -91,11 +99,51 @@ components:
         error: ORDER_NOT_FOUND
         message: No se encontró el pedido solicitado
 
+    # ---------- Archivos ----------
+    Document:
+      type: object
+      description: |
+        Metadatos de un archivo subido. El archivo queda en una carpeta del servidor; en la base
+        de datos solo se guarda esta referencia, dentro del usuario o del pedido al que pertenece.
+      required: [originalName, fileName, path, mimeType, size, type, uploadedAt]
+      properties:
+        originalName:
+          type: string
+          maxLength: 255
+          description: Nombre que tenía el archivo en el equipo de quien lo subió.
+        fileName:
+          type: string
+          description: Nombre único con que quedó guardado, generado por el servidor.
+        path:
+          type: string
+          description: Ruta del archivo en el servidor.
+        mimeType:
+          type: string
+          enum: [application/pdf, image/jpeg, image/png, image/webp]
+        size:
+          type: integer
+          minimum: 1
+          maximum: 5242880
+          description: Tamaño en bytes.
+        type:
+          $ref: '#/components/schemas/DocumentType'
+        uploadedAt:
+          type: string
+          format: date-time
+      example:
+        originalName: cedula.pdf
+        fileName: 1796613342261-9888f468cc6ed883.pdf
+        path: uploads/documents/1796613342261-9888f468cc6ed883.pdf
+        mimeType: application/pdf
+        size: 48213
+        type: user_document
+        uploadedAt: '2026-12-07T10:15:42.270Z'
+
     # ---------- Usuarios ----------
     User:
       type: object
       description: Usuario de ShipNow. La contraseña nunca se devuelve.
-      required: [_id, firstName, lastName, email, role, isAvailable, createdAt, updatedAt]
+      required: [_id, firstName, lastName, email, role, isAvailable, documents, createdAt, updatedAt]
       properties:
         _id:
           $ref: '#/components/schemas/ObjectId'
@@ -111,6 +159,12 @@ components:
         isAvailable:
           type: boolean
           description: Indica si un repartidor puede tomar una entrega. Pasa a `false` mientras tiene una en curso.
+        documents:
+          type: array
+          maxItems: 10
+          description: Metadatos de los documentos subidos con `POST /api/users/{uid}/documents`, del más antiguo al más nuevo.
+          items:
+            $ref: '#/components/schemas/Document'
         createdAt:
           type: string
           format: date-time
@@ -124,6 +178,7 @@ components:
         email: camila.torres@test.com
         role: user
         isAvailable: true
+        documents: []
         createdAt: '2026-11-30T10:34:39.142Z'
         updatedAt: '2026-11-30T10:34:39.142Z'
 

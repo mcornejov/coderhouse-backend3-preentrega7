@@ -178,6 +178,25 @@ export class UsersRepository {
   }
 
   /**
+   * Agrega los metadatos de un documento al usuario, solo si todavía no llegó al máximo. La
+   * condición va en la misma operación: dos cargas simultáneas no pueden superar el tope.
+   * @param {string} id
+   * @param {object} documento metadatos del archivo ya guardado
+   * @param {number} maxDocuments cantidad máxima de documentos por usuario
+   * @returns {Promise<object|null>} el usuario actualizado, o null si no existe o ya tiene el máximo
+   */
+  async addDocument(id, documento, maxDocuments) {
+    return this.#model
+      .findOneAndUpdate(
+        { _id: id, [`documents.${maxDocuments - 1}`]: { $exists: false } },
+        { $push: { documents: documento } },
+        { returnDocument: 'after', runValidators: true },
+      )
+      .select(PUBLIC_PROJECTION)
+      .lean();
+  }
+
+  /**
    * Elimina a un usuario solo si no está reservado para una entrega (`isAvailable: true`).
    * @param {string} id
    * @returns {Promise<object|null>} el usuario eliminado, o null si no existe o está reservado

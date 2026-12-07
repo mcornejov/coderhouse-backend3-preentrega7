@@ -8,7 +8,17 @@ import { assignDriver, createOrder, createUser, expectError } from './helpers/ap
 import { UNKNOWN_ID, validUser } from './helpers/data.js';
 import { clearDatabase } from './helpers/database.js';
 
-const USER_KEYS = ['_id', 'firstName', 'lastName', 'email', 'role', 'isAvailable', 'createdAt', 'updatedAt'];
+const USER_KEYS = [
+  '_id',
+  'firstName',
+  'lastName',
+  'email',
+  'role',
+  'isAvailable',
+  'documents',
+  'createdAt',
+  'updatedAt',
+];
 
 describe('API de usuarios (/api/users)', () => {
   // El índice único de email debe existir antes del primer alta

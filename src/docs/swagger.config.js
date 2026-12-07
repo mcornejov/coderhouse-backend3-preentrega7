@@ -49,8 +49,8 @@ corresponde. Cada endpoint documenta sus errores con el código real que devuelv
 |---|---|---|
 | 404 | \`ROUTE_NOT_FOUND\` | La ruta no existe, o existe pero no admite ese método |
 | 400 | \`INVALID_JSON\` | La petición trae un cuerpo que no es JSON válido |
-| 400 | \`BAD_REQUEST\` | La petición no se puede leer (URL mal codificada, cuerpo ilegible) |
-| 413 | \`PAYLOAD_TOO_LARGE\` | El cuerpo supera los 100 KB |
+| 400 | \`BAD_REQUEST\` | La petición no se puede leer (URL mal codificada, cuerpo o formulario ilegible) |
+| 413 | \`PAYLOAD_TOO_LARGE\` | El cuerpo JSON supera los 100 KB (los archivos tienen su propio límite: \`FILE_TOO_LARGE\`) |
 | 415 | \`UNSUPPORTED_MEDIA_TYPE\` | El cuerpo viene en una codificación no soportada |
 | 500 | \`INTERNAL_SERVER_ERROR\`, \`DATABASE_ERROR\` | Falla del servidor o de la base de datos |
 

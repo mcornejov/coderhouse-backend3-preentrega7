@@ -184,7 +184,7 @@ paths:
       tags: [Users]
       summary: Eliminar un usuario
       operationId: deleteUser
-      description: Solo se puede eliminar un usuario sin pedidos ni entregas, cualquiera sea el estado de estos.
+      description: Solo se puede eliminar un usuario sin pedidos ni entregas, cualquiera sea el estado de estos. Los documentos que subió se borran del servidor.
       responses:
         '200':
           description: Usuario eliminado; se devuelven sus datos.
@@ -269,7 +269,7 @@ paths:
                   createdAt: '2026-11-30T10:34:39.142Z'
                   updatedAt: '2026-12-07T10:15:42.273Z'
         '400':
-          description: Identificador inválido, falta el archivo, el archivo viene en otro campo, o `type` falta o no es un tipo de documento de usuario.
+          description: Identificador inválido; falta el archivo o está vacío; el archivo viene en otro campo o llega más de uno; `type` falta o no es un tipo de documento de usuario; o el formulario no se puede leer o trae campos de más.
           content:
             application/json:
               schema:
@@ -281,6 +281,12 @@ paths:
                     status: error
                     error: FILE_REQUIRED
                     message: 'Falta el archivo: se envía en el campo document de un formulario multipart/form-data'
+                EMPTY_FILE:
+                  summary: El archivo llegó sin contenido
+                  value:
+                    status: error
+                    error: FILE_REQUIRED
+                    message: El archivo enviado está vacío
                 UNEXPECTED_FILE_FIELD:
                   summary: El archivo viene en un campo que no es document
                   value:
@@ -295,8 +301,18 @@ paths:
                     message: 'El campo type debe ser uno de: user_document, driver_license'
                 INVALID_ID:
                   $ref: '#/components/examples/INVALID_ID'
-                BAD_REQUEST:
-                  $ref: '#/components/examples/BAD_REQUEST'
+                UNREADABLE_FORM:
+                  summary: Formulario multipart incompleto o mal armado
+                  value:
+                    status: error
+                    error: BAD_REQUEST
+                    message: El formulario multipart no se pudo leer
+                TOO_MANY_FIELDS:
+                  summary: Más de 5 campos de texto, o un valor de más de 1 KB
+                  value:
+                    status: error
+                    error: BAD_REQUEST
+                    message: 'El formulario no es válido: admite el archivo y hasta 5 campos de texto de hasta 1 KB'
         '404':
           description: No existe un usuario con ese identificador.
           content:

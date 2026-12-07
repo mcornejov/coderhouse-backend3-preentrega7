@@ -604,6 +604,13 @@ describe('Documentación Swagger (/api/docs)', () => {
         return {
           [`${operacion} FILE_REQUIRED`]: async () => subir(await destino(), { archivo: null }),
           [`${operacion} UNEXPECTED_FILE_FIELD`]: async () => subir(await destino(), { en: 'archivo' }),
+          // Un campo de texto más de los que admite el formulario
+          [`${operacion} BAD_REQUEST`]: async () =>
+            subir(await destino(), {
+              extra: Object.fromEntries(
+                Array.from({ length: UPLOAD_LIMITS.MAX_FIELDS + 1 }, (_, numero) => [`campo${numero}`, 'x']),
+              ),
+            }),
           [`${operacion} INVALID_DOCUMENT_TYPE`]: async () => subir(await destino(), { extra: { type: tipoInvalido } }),
           [`${operacion} INVALID_FILE_TYPE`]: async () => subir(await destino(), { archivo: FIXTURES.TXT }),
           [`${operacion} FILE_TOO_LARGE`]: async () =>

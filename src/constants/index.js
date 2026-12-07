@@ -167,11 +167,12 @@ export const UPLOAD_MIME_TYPES = Object.freeze({
 export const UPLOAD_LIMITS = Object.freeze({
   // Tamaño máximo de un archivo: 5 MB
   MAX_FILE_SIZE: 5 * 1024 * 1024,
-  // Cada petición lleva un solo archivo
-  MAX_FILES: 1,
   // Campos de texto que puede traer el formulario, y tamaño máximo de cada valor en bytes
   MAX_FIELDS: 5,
   MAX_FIELD_SIZE: 1024,
+  // Partes del formulario: el archivo, los campos de texto y un margen para los campos de
+  // archivo que un formulario HTML envía vacíos
+  MAX_PARTS: 8,
   // Largo máximo con que se guarda el nombre original del archivo
   ORIGINAL_NAME_MAX_LENGTH: 255,
   // Documentos que puede tener un usuario

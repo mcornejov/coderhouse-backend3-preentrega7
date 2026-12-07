@@ -247,6 +247,28 @@ describe('Carga de archivos', () => {
         await expectRejected(response, 400, 'UNEXPECTED_FILE_FIELD');
       });
 
+      it('no cuenta como archivo un campo de archivo vacío, como los que envía un formulario HTML', async () => {
+        const parte = (cabeceras, contenido) => `--limite\r\n${cabeceras}\r\n\r\n${contenido}\r\n`;
+        const response = await request(app)
+          .post(url)
+          .set('Content-Type', 'multipart/form-data; boundary=limite')
+          .send(
+            parte('Content-Disposition: form-data; name="type"', DOCUMENT_TYPES.USER_DOCUMENT) +
+              parte(
+                'Content-Disposition: form-data; name="foto"; filename=""\r\nContent-Type: application/octet-stream',
+                '',
+              ) +
+              parte(
+                'Content-Disposition: form-data; name="document"; filename="a.pdf"\r\nContent-Type: application/pdf',
+                'contenido',
+              ) +
+              '--limite--\r\n',
+          );
+
+        expect(response.status).to.equal(200);
+        expect(storedFiles()).to.deep.equal([`documents/${response.body.payload.documents[0].fileName}`]);
+      });
+
       it('responde 400 INVALID_DOCUMENT_TYPE cuando el tipo de documento no existe', async () => {
         const response = await subir({ type: 'pasaporte' });
 

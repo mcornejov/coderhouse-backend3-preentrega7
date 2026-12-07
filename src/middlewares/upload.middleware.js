@@ -10,14 +10,16 @@ import { fileStorage } from '../utils/fileStorage.js';
 
 const ALLOWED_MIME_TYPES = Object.keys(UPLOAD_MIME_TYPES);
 const MAX_FILE_SIZE_MB = UPLOAD_LIMITS.MAX_FILE_SIZE / (1024 * 1024);
+const MAX_FIELD_SIZE_KB = UPLOAD_LIMITS.MAX_FIELD_SIZE / 1024;
 // Forma de un tipo MIME: solo así se repite en un mensaje lo que declaró el cliente
 const MIME_TYPE_PATTERN = /^[\w.+-]{1,60}\/[\w.+-]{1,60}$/;
 const RANDOM_NAME_BYTES = 8;
 
 const storage = multer.diskStorage({
-  // Todo archivo se recibe en la carpeta temporal. El service lo pasa a la carpeta de su tipo
-  // de documento cuando la carga ya pasó las validaciones: en un formulario multipart el campo
-  // `type` puede llegar después del archivo, así que aquí todavía no se conoce.
+  // Todo archivo se recibe en la carpeta temporal (uploads/tmp). Cuando la carga ya pasó las
+  // validaciones, el service lo pasa a la carpeta de su tipo de documento (UPLOAD_FOLDERS):
+  // uploads/documents, uploads/licenses o uploads/proofs. No se elige aquí porque en un
+  // formulario multipart el campo `type` puede llegar después del archivo.
   destination: (req, file, callback) => callback(null, fileStorage.tempDirectory),
   // Nombre único generado por el servidor. El nombre original no se usa para escribir en el
   // disco y la extensión sale del tipo de archivo aceptado, no de lo que envió el cliente.
@@ -47,9 +49,11 @@ const upload = multer({
   fileFilter,
   limits: {
     fileSize: UPLOAD_LIMITS.MAX_FILE_SIZE,
-    files: UPLOAD_LIMITS.MAX_FILES,
     fields: UPLOAD_LIMITS.MAX_FIELDS,
     fieldSize: UPLOAD_LIMITS.MAX_FIELD_SIZE,
+    // No se limita la cantidad de archivos: `single` ya rechaza un segundo archivo, y ese
+    // límite contaría también los campos de archivo que un formulario HTML envía vacíos
+    parts: UPLOAD_LIMITS.MAX_PARTS,
   },
   // Los nombres de archivo con tildes o eñes llegan en UTF-8
   defParamCharset: 'utf8',
@@ -72,16 +76,16 @@ function toUploadError(error, field) {
         `El archivo supera el tamaño máximo permitido de ${MAX_FILE_SIZE_MB} MB`,
       );
     }
-    if (error.code === 'LIMIT_UNEXPECTED_FILE' || error.code === 'LIMIT_FILE_COUNT') {
+    if (error.code === 'LIMIT_UNEXPECTED_FILE') {
       return new AppError(
         ERRORS.UNEXPECTED_FILE_FIELD,
         `Se espera un solo archivo, en el campo ${field}`,
       );
     }
-    // Demasiados campos de texto, un valor demasiado largo o un nombre de campo inválido
+    // Demasiados campos o partes, un valor demasiado largo o un nombre de campo inválido
     return new AppError(
       ERRORS.BAD_REQUEST,
-      `El formulario no es válido: admite el archivo y hasta ${UPLOAD_LIMITS.MAX_FIELDS} campos de texto breves`,
+      `El formulario no es válido: admite el archivo y hasta ${UPLOAD_LIMITS.MAX_FIELDS} campos de texto de hasta ${MAX_FIELD_SIZE_KB} KB`,
       { cause: error },
     );
   }

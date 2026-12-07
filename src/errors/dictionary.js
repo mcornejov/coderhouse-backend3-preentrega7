@@ -36,7 +36,7 @@ const DEFINITIONS = [
   ['DRIVER_NOT_AVAILABLE', 409, 'El repartidor no está disponible para tomar una nueva entrega'],
 
   // Carga de archivos
-  ['FILE_REQUIRED', 400, 'Falta el archivo de la carga'],
+  ['FILE_REQUIRED', 400, 'No se envió ningún archivo'],
   ['UNEXPECTED_FILE_FIELD', 400, 'El archivo se envió en un campo que no es el esperado'],
   ['INVALID_DOCUMENT_TYPE', 400, 'El tipo de documento indicado no es válido'],
   ['INVALID_FILE_TYPE', 415, 'El tipo de archivo no está permitido'],

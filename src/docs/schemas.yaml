@@ -233,7 +233,7 @@ components:
         documents:
           type: array
           maxItems: 10
-          description: Metadatos de los documentos subidos con `POST /api/users/{uid}/documents`, del más antiguo al más nuevo.
+          description: Metadatos de los documentos subidos con `POST /api/users/{uid}/documents`, del más antiguo al más nuevo. Su `type` es `user_document` o `driver_license`.
           items:
             $ref: '#/components/schemas/Document'
         createdAt:

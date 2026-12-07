@@ -76,13 +76,14 @@ export class DocumentsService {
   /**
    * Borra del servidor los archivos de documentos que ya no pertenecen a ninguna entidad. La
    * operación que los dejó sin dueño ya se completó, así que una falla aquí solo se registra.
-   * @param {Array<{ path: string }>} [documents] metadatos de los archivos
+   * @param {Array<{ type: string, fileName: string, path: string }>} [documents] metadatos de
+   *   los archivos
    * @returns {Promise<void>}
    */
   async remove(documents = []) {
-    for (const { path } of documents) {
-      if (!(await this.#storage.remove(path))) {
-        this.#logger.warning(`No se pudo eliminar el archivo ${path}`);
+    for (const document of documents) {
+      if (!(await this.#storage.remove(document))) {
+        this.#logger.warning(`No se pudo eliminar el archivo ${document.path}`);
       }
     }
   }

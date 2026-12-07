@@ -4,7 +4,12 @@ import { AppError } from '../../src/errors/index.js';
 import { DOCUMENT_TYPES } from '../../src/constants/index.js';
 
 const FILE = Object.freeze({ path: 'uploads/tmp/1-abc.pdf', filename: '1-abc.pdf', size: 120 });
-const DOCUMENT = Object.freeze({ fileName: '1-abc.pdf', path: 'uploads/documents/1-abc.pdf', size: 120 });
+const DOCUMENT = Object.freeze({
+  fileName: '1-abc.pdf',
+  path: 'uploads/documents/1-abc.pdf',
+  type: DOCUMENT_TYPES.USER_DOCUMENT,
+  size: 120,
+});
 
 /** Almacenamiento simulado: anota lo que se le pide y responde lo que cada test necesita. */
 function fakeStorage({ keep = async () => DOCUMENT, remove = async () => true } = {}) {
@@ -18,9 +23,9 @@ function fakeStorage({ keep = async () => DOCUMENT, remove = async () => true } 
     discard: async (file) => {
       llamadas.discard.push(file);
     },
-    remove: async (ruta) => {
-      llamadas.remove.push(ruta);
-      return remove(ruta);
+    remove: async (document) => {
+      llamadas.remove.push(document);
+      return remove(document);
     },
   };
 }
@@ -110,7 +115,7 @@ describe('DocumentsService: lo común a todas las cargas de archivos', () => {
 
       expect(error).to.be.an.instanceOf(AppError).that.includes({ code: 'UPLOAD_ERROR' });
       expect(error.cause).to.equal(causa);
-      expect(storage.llamadas.remove).to.deep.equal([DOCUMENT.path]);
+      expect(storage.llamadas.remove).to.deep.equal([DOCUMENT]);
     });
 
     it('si la entidad ya no admite el registro (null), borra el archivo y devuelve null', async () => {
@@ -120,7 +125,7 @@ describe('DocumentsService: lo común a todas las cargas de archivos', () => {
       const guardado = await service.store(FILE, DOCUMENT_TYPES.USER_DOCUMENT, async () => null);
 
       expect(guardado).to.equal(null);
-      expect(storage.llamadas.remove).to.deep.equal([DOCUMENT.path]);
+      expect(storage.llamadas.remove).to.deep.equal([DOCUMENT]);
     });
   });
 
@@ -137,20 +142,25 @@ describe('DocumentsService: lo común a todas las cargas de archivos', () => {
       const logger = fakeLogger();
       const service = new DocumentsService({ storage, logger });
 
-      await service.remove([{ path: 'uploads/documents/a.pdf' }, { path: 'uploads/licenses/b.png' }]);
+      const documentos = [
+        { ...DOCUMENT, fileName: 'a.pdf', path: 'uploads/documents/a.pdf' },
+        { ...DOCUMENT, fileName: 'b.png', path: 'uploads/documents/b.png' },
+      ];
+
+      await service.remove(documentos);
       await service.remove();
 
-      expect(storage.llamadas.remove).to.deep.equal(['uploads/documents/a.pdf', 'uploads/licenses/b.png']);
+      expect(storage.llamadas.remove).to.deep.equal(documentos);
       expect(logger.avisos).to.deep.equal([]);
     });
 
     it('remove registra un warning por cada archivo que no pudo borrar y sigue con los demás', async () => {
-      const storage = fakeStorage({ remove: async (ruta) => !ruta.includes('bloqueado') });
+      const storage = fakeStorage({ remove: async ({ fileName }) => fileName !== 'bloqueado.pdf' });
       const logger = fakeLogger();
 
       await new DocumentsService({ storage, logger }).remove([
-        { path: 'uploads/documents/bloqueado.pdf' },
-        { path: 'uploads/documents/libre.pdf' },
+        { ...DOCUMENT, fileName: 'bloqueado.pdf', path: 'uploads/documents/bloqueado.pdf' },
+        { ...DOCUMENT, fileName: 'libre.pdf', path: 'uploads/documents/libre.pdf' },
       ]);
 
       expect(storage.llamadas.remove).to.have.length(2);

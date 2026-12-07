@@ -1,17 +1,19 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { rename, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import { config } from '../config/env.config.js';
+import { config, ConfigError } from '../config/env.config.js';
 import { UPLOAD_FOLDERS, UPLOAD_LIMITS, UPLOAD_TEMP_FOLDER } from '../constants/index.js';
 
 // Código con que el sistema de archivos informa que el archivo no existe
 const NOT_FOUND_CODE = 'ENOENT';
-// Caracteres que no forman parte de un nombre de archivo: separadores de ruta y de control
+// Forma de los nombres que genera el middleware de carga (marca de tiempo, guion, hexadecimal y
+// extensión): al limpiar la carpeta temporal solo se borran archivos con esa forma
+const GENERATED_NAME = /^\d+-[0-9a-f]+\.\w+$/;
+// Caracteres que no forman parte de un nombre de archivo: separadores de ruta, caracteres de
+// control, saltos de línea Unicode y marcas que invierten el sentido del texto (con ellas un
+// nombre puede mostrarse con otra extensión)
 const PATH_SEPARATORS = /[\\/]/;
-const CONTROL_CHARACTERS = /\p{Cc}/gu;
-
-/** Escribe una ruta con "/" como separador, también en Windows: así se guarda en la base. */
-const toPortablePath = (ruta) => ruta.split(path.sep).join('/');
+const UNSAFE_CHARACTERS = /[\p{Cc}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]/gu;
 
 /**
  * Deja el nombre original de un archivo apto para guardarlo como dato: sin carpetas, sin
@@ -23,7 +25,7 @@ export function cleanOriginalName(nombre) {
   const limpio = String(nombre ?? '')
     .split(PATH_SEPARATORS)
     .at(-1)
-    .replace(CONTROL_CHARACTERS, '')
+    .replace(UNSAFE_CHARACTERS, '')
     .trim()
     .slice(0, UPLOAD_LIMITS.ORIGINAL_NAME_MAX_LENGTH);
   return limpio || 'archivo';
@@ -39,19 +41,38 @@ export function cleanOriginalName(nombre) {
  *   licenses/   licencias de conducir
  *   proofs/     comprobantes de entrega
  *
- * @param {{ root: string }} opciones `root`: carpeta de cargas
+ * @param {{ root: string }} opciones `root`: carpeta de cargas; si es relativa, se resuelve una
+ *   sola vez, desde el directorio en que se inició el proceso
+ * @throws {ConfigError} si la carpeta no se puede crear o preparar
  */
 export function createFileStorage({ root }) {
-  const tempDirectory = path.join(root, UPLOAD_TEMP_FOLDER);
   const absoluteRoot = path.resolve(root);
+  const tempDirectory = path.join(absoluteRoot, UPLOAD_TEMP_FOLDER);
+  // Nombre de la carpeta de cargas: con él empieza la ruta que se guarda de cada archivo
+  const rootName = path.basename(absoluteRoot);
 
-  // Las carpetas se crean al iniciar: una carpeta de cargas nueva queda lista para usarse
-  for (const carpeta of [UPLOAD_TEMP_FOLDER, ...Object.values(UPLOAD_FOLDERS)]) {
-    mkdirSync(path.join(root, carpeta), { recursive: true });
+  try {
+    // Las carpetas se crean al iniciar: una carpeta de cargas nueva queda lista para usarse
+    for (const carpeta of [UPLOAD_TEMP_FOLDER, ...Object.values(UPLOAD_FOLDERS)]) {
+      mkdirSync(path.join(absoluteRoot, carpeta), { recursive: true });
+    }
+    // Lo que quedó en la carpeta temporal es de cargas que un cierre abrupto dejó a medias
+    for (const resto of readdirSync(tempDirectory)) {
+      if (GENERATED_NAME.test(resto)) rmSync(path.join(tempDirectory, resto), { force: true });
+    }
+  } catch (error) {
+    throw new ConfigError(
+      `No fue posible preparar la carpeta de cargas "${root}" (UPLOADS_DIR): ${error.message}`,
+    );
   }
 
-  /** @returns {boolean} true si la ruta apunta a un archivo dentro de la carpeta de cargas */
-  const isInsideRoot = (ruta) => path.resolve(ruta).startsWith(`${absoluteRoot}${path.sep}`);
+  /** Ubicación de un archivo guardado, o null si sus metadatos no describen uno. */
+  const locate = (document) => {
+    const carpeta = Object.hasOwn(UPLOAD_FOLDERS, document?.type) ? UPLOAD_FOLDERS[document.type] : null;
+    const nombre = document?.fileName;
+    if (!carpeta || typeof nombre !== 'string' || !nombre || nombre !== path.basename(nombre)) return null;
+    return path.join(absoluteRoot, carpeta, nombre);
+  };
 
   return {
     /** Carpeta donde el middleware de carga deja cada archivo recién recibido. */
@@ -67,14 +88,15 @@ export function createFileStorage({ root }) {
      *   size: number, type: string, uploadedAt: Date }>}
      */
     async keep(file, type) {
-      const destino = path.join(root, UPLOAD_FOLDERS[type], file.filename);
-      await rename(file.path, destino);
+      const carpeta = UPLOAD_FOLDERS[type];
+      await rename(file.path, path.join(absoluteRoot, carpeta, file.filename));
 
       return {
         originalName: cleanOriginalName(file.originalname),
         fileName: file.filename,
-        // La ruta real del archivo, que cambia si se configuró otra carpeta de cargas
-        path: toPortablePath(destino),
+        // Ruta desde la carpeta de cargas, con "/" en cualquier sistema. No incluye dónde está
+        // esa carpeta en el servidor: es un dato que las respuestas de la API no deben mostrar.
+        path: [rootName, carpeta, file.filename].join('/'),
         mimeType: file.mimetype,
         size: file.size,
         type,
@@ -94,13 +116,15 @@ export function createFileStorage({ root }) {
     },
 
     /**
-     * Borra un archivo guardado, a partir de la ruta registrada en sus metadatos.
-     * @param {string} ruta
-     * @returns {Promise<boolean>} false si el archivo existe y no se pudo borrar, o si la ruta
-     *   apunta fuera de la carpeta de cargas (por ejemplo, tras cambiar UPLOADS_DIR)
+     * Borra un archivo guardado. Lo ubica por su tipo de documento y su nombre generado, dentro
+     * de la carpeta de cargas: nunca borra una ruta que venga escrita en los datos.
+     * @param {{ type?: string, fileName?: string }} document metadatos del archivo
+     * @returns {Promise<boolean>} false si el archivo existe y no se pudo borrar, o si los
+     *   metadatos no describen un archivo de la carpeta de cargas
      */
-    async remove(ruta) {
-      if (typeof ruta !== 'string' || !isInsideRoot(ruta)) return false;
+    async remove(document) {
+      const ruta = locate(document);
+      if (!ruta) return false;
       try {
         await unlink(ruta);
         return true;

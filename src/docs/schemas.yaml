@@ -123,7 +123,7 @@ components:
           description: Nombre único con que quedó guardado, generado por el servidor.
         path:
           type: string
-          description: Ruta del archivo en el servidor.
+          description: Ruta del archivo a partir de la carpeta de cargas (`uploads`, salvo que se configure otra). No incluye la ubicación de esa carpeta en el servidor.
         mimeType:
           type: string
           enum: [application/pdf, image/jpeg, image/png, image/webp]

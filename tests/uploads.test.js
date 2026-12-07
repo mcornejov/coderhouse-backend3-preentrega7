@@ -111,8 +111,10 @@ describe('Carga de archivos', () => {
 
         // El archivo está donde dicen sus metadatos, completo, y es el único guardado
         expect(storedFiles()).to.deep.equal([`documents/${documento.fileName}`]);
-        expect(documento.path.endsWith(`/documents/${documento.fileName}`)).to.equal(true);
-        expect(fs.readFileSync(documento.path).equals(fs.readFileSync(FIXTURES.PDF))).to.equal(true);
+        // La ruta parte en la carpeta de cargas, sin la ubicación de esa carpeta en el servidor
+        expect(documento.path).to.equal(`${path.basename(UPLOADS_DIR)}/documents/${documento.fileName}`);
+        const guardado = fs.readFileSync(path.join(UPLOADS_DIR, 'documents', documento.fileName));
+        expect(guardado.equals(fs.readFileSync(FIXTURES.PDF))).to.equal(true);
       });
 
       it('el documento queda asociado al usuario: aparece al consultarlo y al listar', async () => {
@@ -474,8 +476,9 @@ describe('Carga de archivos', () => {
         expect(proof.uploadedAt).to.match(ISO_DATE);
 
         expect(storedFiles()).to.deep.equal([`proofs/${proof.fileName}`]);
-        expect(proof.path.endsWith(`/proofs/${proof.fileName}`)).to.equal(true);
-        expect(fs.readFileSync(proof.path).equals(fs.readFileSync(FIXTURES.PNG))).to.equal(true);
+        expect(proof.path).to.equal(`${path.basename(UPLOADS_DIR)}/proofs/${proof.fileName}`);
+        const guardado = fs.readFileSync(path.join(UPLOADS_DIR, 'proofs', proof.fileName));
+        expect(guardado.equals(fs.readFileSync(FIXTURES.PNG))).to.equal(true);
       });
 
       it('el comprobante queda asociado al pedido y no cambia su estado', async () => {

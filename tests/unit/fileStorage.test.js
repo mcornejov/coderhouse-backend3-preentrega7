@@ -33,6 +33,9 @@ describe('Almacenamiento de archivos (utils/fileStorage.js)', () => {
 
   afterEach(() => fs.rmSync(carpeta, { recursive: true, force: true }));
 
+  /** Ubicación real de un archivo guardado: `path` empieza en la carpeta de cargas. */
+  const ubicacion = (documento) => path.join(carpeta, documento.path);
+
   it('crea la carpeta temporal y una carpeta por tipo de documento', () => {
     expect(fs.readdirSync(root).sort()).to.deep.equal(['documents', 'licenses', 'proofs', 'tmp']);
     expect(storage.tempDirectory).to.equal(path.join(root, 'tmp'));
@@ -40,6 +43,34 @@ describe('Almacenamiento de archivos (utils/fileStorage.js)', () => {
     fs.writeFileSync(path.join(root, 'documents', 'previo.pdf'), 'x');
     createFileStorage({ root });
     expect(fs.existsSync(path.join(root, 'documents', 'previo.pdf'))).to.equal(true);
+  });
+
+  it('resuelve una carpeta relativa una sola vez, al crearse', () => {
+    const relativa = path.relative(process.cwd(), root);
+
+    expect(createFileStorage({ root: relativa }).tempDirectory).to.equal(path.join(root, 'tmp'));
+  });
+
+  it('al crearse, borra lo que una carga interrumpida dejó en la carpeta temporal', () => {
+    fs.writeFileSync(path.join(root, 'tmp', '1796613342261-9888f468cc6ed883.pdf'), 'a medias');
+    // Solo borra archivos con la forma de los nombres que genera el servidor
+    fs.writeFileSync(path.join(root, 'tmp', '.gitkeep'), '');
+    fs.writeFileSync(path.join(root, 'tmp', 'notas.txt'), 'de otra persona');
+    fs.writeFileSync(path.join(root, 'proofs', '1796613342324-f152822518dc94d3.png'), 'x');
+
+    createFileStorage({ root });
+
+    expect(fs.readdirSync(path.join(root, 'tmp')).sort()).to.deep.equal(['.gitkeep', 'notas.txt']);
+    expect(fs.readdirSync(path.join(root, 'proofs'))).to.deep.equal(['1796613342324-f152822518dc94d3.png']);
+  });
+
+  it('si la carpeta no se puede preparar, falla con un error de configuración que nombra UPLOADS_DIR', () => {
+    const ocupada = path.join(carpeta, 'archivo.txt');
+    fs.writeFileSync(ocupada, 'no es una carpeta');
+
+    expect(() => createFileStorage({ root: ocupada }))
+      .to.throw(/carpeta de cargas .*UPLOADS_DIR/)
+      .with.property('name', 'ConfigError');
   });
 
   it('keep pasa el archivo a la carpeta de su tipo y devuelve sus metadatos', async () => {
@@ -63,9 +94,9 @@ describe('Almacenamiento de archivos (utils/fileStorage.js)', () => {
         type,
       });
       expect(documento.uploadedAt.getTime()).to.be.within(antes, Date.now());
-      expect(path.resolve(documento.path)).to.equal(path.join(root, esperada, file.filename));
-      expect(documento.path).to.not.include('\\');
-      expect(fs.readFileSync(documento.path, 'utf8')).to.equal('contenido del archivo');
+      // La ruta parte en la carpeta de cargas: no dice dónde está esa carpeta en el servidor
+      expect(documento.path).to.equal(`cargas/${esperada}/${file.filename}`);
+      expect(fs.readFileSync(path.join(root, esperada, file.filename), 'utf8')).to.equal('contenido del archivo');
       expect(fs.existsSync(file.path), 'copia en la carpeta temporal').to.equal(false);
     }
   });
@@ -100,32 +131,39 @@ describe('Almacenamiento de archivos (utils/fileStorage.js)', () => {
 
     await storage.discard(file);
 
-    expect(fs.existsSync(documento.path)).to.equal(true);
+    expect(fs.existsSync(ubicacion(documento))).to.equal(true);
   });
 
   it('remove borra un archivo guardado y trata como borrado uno que ya no existe', async () => {
     const documento = await storage.keep(recibir(), DOCUMENT_TYPES.DELIVERY_PROOF);
 
-    expect(await storage.remove(documento.path)).to.equal(true);
-    expect(fs.existsSync(documento.path)).to.equal(false);
-    expect(await storage.remove(documento.path)).to.equal(true);
+    expect(await storage.remove(documento)).to.equal(true);
+    expect(fs.existsSync(ubicacion(documento))).to.equal(false);
+    expect(await storage.remove(documento)).to.equal(true);
   });
 
-  it('remove nunca borra fuera de la carpeta de cargas', async () => {
+  it('remove ubica el archivo por su tipo y su nombre: nunca borra fuera de la carpeta de cargas', async () => {
     const ajeno = path.join(carpeta, 'ajeno.txt');
     fs.writeFileSync(ajeno, 'no se toca');
+    const type = DOCUMENT_TYPES.USER_DOCUMENT;
 
-    expect(await storage.remove(ajeno)).to.equal(false);
-    expect(await storage.remove(path.join(root, 'documents', '..', '..', 'ajeno.txt'))).to.equal(false);
-    expect(await storage.remove(`${root}-otra/archivo.pdf`)).to.equal(false);
-    expect(await storage.remove(root)).to.equal(false);
+    expect(await storage.remove({ type, fileName: '../../ajeno.txt' })).to.equal(false);
+    expect(await storage.remove({ type, fileName: ajeno })).to.equal(false);
+    expect(await storage.remove({ type, fileName: '' })).to.equal(false);
+    expect(await storage.remove({ type: 'tmp', fileName: 'ajeno.txt' })).to.equal(false);
+    expect(await storage.remove({ type: '__proto__', fileName: 'ajeno.txt' })).to.equal(false);
+    expect(await storage.remove({ fileName: 'ajeno.txt' })).to.equal(false);
     expect(await storage.remove(undefined)).to.equal(false);
+    // La ruta escrita en los metadatos no se usa para borrar
+    expect(await storage.remove({ type, fileName: 'ajeno.txt', path: ajeno })).to.equal(true);
     expect(fs.readFileSync(ajeno, 'utf8')).to.equal('no se toca');
   });
 
   it('remove informa false si el archivo existe y no se puede borrar', async () => {
     // Una carpeta no se puede borrar como si fuera un archivo
-    expect(await storage.remove(path.join(root, 'documents'))).to.equal(false);
+    fs.mkdirSync(path.join(root, 'documents', 'carpeta.pdf'));
+
+    expect(await storage.remove({ type: DOCUMENT_TYPES.USER_DOCUMENT, fileName: 'carpeta.pdf' })).to.equal(false);
   });
 
   describe('cleanOriginalName', () => {
@@ -143,6 +181,10 @@ describe('Almacenamiento de archivos (utils/fileStorage.js)', () => {
     it('quita los caracteres de control y acota el largo', () => {
       expect(cleanOriginalName('ce\u0000du\nla\r.pdf')).to.equal('cedula.pdf');
       expect(cleanOriginalName('a'.repeat(1000))).to.have.length(UPLOAD_LIMITS.ORIGINAL_NAME_MAX_LENGTH);
+    });
+
+    it('quita los saltos de línea Unicode y las marcas que invierten el sentido del texto', () => {
+      expect(cleanOriginalName('fac\u202Efdp.exe\u2028x\u2029\u2066y')).to.equal('facfdp.exexy');
     });
 
     it('usa un nombre genérico cuando no queda nada', () => {

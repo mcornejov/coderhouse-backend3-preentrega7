@@ -35,6 +35,15 @@ const DEFINITIONS = [
   ['DELIVERY_ALREADY_ASSIGNED', 409, 'El pedido ya tiene un repartidor asignado'],
   ['DRIVER_NOT_AVAILABLE', 409, 'El repartidor no está disponible para tomar una nueva entrega'],
 
+  // Carga de archivos
+  ['FILE_REQUIRED', 400, 'Falta el archivo de la carga'],
+  ['UNEXPECTED_FILE_FIELD', 400, 'El archivo se envió en un campo que no es el esperado'],
+  ['INVALID_DOCUMENT_TYPE', 400, 'El tipo de documento indicado no es válido'],
+  ['INVALID_FILE_TYPE', 415, 'El tipo de archivo no está permitido'],
+  ['FILE_TOO_LARGE', 413, 'El archivo supera el tamaño máximo permitido'],
+  ['DOCUMENT_LIMIT_REACHED', 409, 'El usuario ya tiene la cantidad máxima de documentos'],
+  ['UPLOAD_ERROR', 500, 'No fue posible guardar el archivo'],
+
   // Datos de prueba
   ['INVALID_MOCK_AMOUNT', 400, 'La cantidad de datos de prueba solicitada no es válida'],
   ['MOCK_GENERATION_ERROR', 500, 'No fue posible guardar los datos de prueba'],

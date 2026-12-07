@@ -138,13 +138,30 @@ describe('Arquitectura por capas', () => {
     const routers = deCapa('routes').filter((archivo) => archivo.nombre.endsWith('.router.js'));
     expect(routers.map((archivo) => archivo.nombre)).to.include('routes/mocks.router.js');
 
+    // Además del controller, un router puede poner delante el middleware que recibe un archivo
+    const permitida = (ruta) =>
+      ruta === 'express' || ruta.includes('/controllers/') || ruta.endsWith('/middlewares/upload.middleware.js');
+
     for (const archivo of routers) {
-      const rutas = importaciones(archivo);
-      expect(rutas.every((ruta) => ruta === 'express' || ruta.includes('/controllers/'))).to.equal(
-        true,
-        archivo.nombre,
-      );
+      expect(importaciones(archivo).every(permitida)).to.equal(true, archivo.nombre);
       expect(archivo.contenido, archivo.nombre).to.not.match(/=>|async|await|function/);
+    }
+  });
+
+  it('la configuración de Multer está en un solo archivo, separada de los routers', () => {
+    const conMulter = archivos
+      .filter((archivo) => importaciones(archivo).includes('multer'))
+      .map((archivo) => archivo.nombre);
+    const configuracion = archivos.find((archivo) => archivo.nombre === 'middlewares/upload.middleware.js');
+
+    expect(conMulter).to.deep.equal(['middlewares/upload.middleware.js']);
+    // Destino, nombre, tipos aceptados y tamaño máximo se definen ahí
+    for (const pieza of ['diskStorage', 'destination', 'filename', 'fileFilter', 'limits', 'fileSize']) {
+      expect(configuracion.contenido, pieza).to.include(pieza);
+    }
+    // Los routers solo nombran el middleware ya configurado
+    for (const archivo of deCapa('routes')) {
+      expect(archivo.contenido, archivo.nombre).to.not.match(/\.(single|array|fields|any|none)\(/);
     }
   });
 

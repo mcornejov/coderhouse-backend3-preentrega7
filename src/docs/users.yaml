@@ -214,3 +214,114 @@ paths:
                   $ref: '#/components/examples/USER_HAS_RELATED_DATA'
         '500':
           $ref: '#/components/responses/ServerError'
+
+  /api/users/{uid}/documents:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [Users]
+      summary: Subir un documento de un usuario
+      operationId: uploadUserDocument
+      description: |
+        Recibe un archivo en un formulario `multipart/form-data` y lo asocia al usuario.
+
+        - **Campo del archivo:** `document`. Un solo archivo por petición.
+        - **Campo adicional obligatorio:** `type`, el tipo de documento: `user_document` o
+          `driver_license`.
+        - **Archivos permitidos:** PDF, JPEG, PNG o WebP, de hasta 5 MB.
+
+        El archivo queda en la carpeta de su tipo (`uploads/documents` o `uploads/licenses`) con
+        un nombre generado por el servidor, y en el usuario se registran solo sus metadatos. Un
+        usuario puede tener hasta 10 documentos. Si la carga se rechaza, el archivo no se guarda.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UserDocumentUpload'
+            encoding:
+              document:
+                contentType: application/pdf, image/jpeg, image/png, image/webp
+      responses:
+        '200':
+          description: Documento guardado; se devuelve el usuario con todos sus documentos.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+              example:
+                status: success
+                payload:
+                  _id: 6b0d513fc67316526a3a14f6
+                  firstName: Camila
+                  lastName: Torres
+                  email: camila.torres@test.com
+                  role: user
+                  isAvailable: true
+                  documents:
+                    - originalName: cedula.pdf
+                      fileName: 1796613342261-9888f468cc6ed883.pdf
+                      path: uploads/documents/1796613342261-9888f468cc6ed883.pdf
+                      mimeType: application/pdf
+                      size: 48213
+                      type: user_document
+                      uploadedAt: '2026-12-07T10:15:42.270Z'
+                  createdAt: '2026-11-30T10:34:39.142Z'
+                  updatedAt: '2026-12-07T10:15:42.273Z'
+        '400':
+          description: Identificador inválido, falta el archivo, el archivo viene en otro campo, o `type` falta o no es un tipo de documento de usuario.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                FILE_REQUIRED:
+                  summary: La petición no trae un archivo
+                  value:
+                    status: error
+                    error: FILE_REQUIRED
+                    message: 'Falta el archivo: se envía en el campo document de un formulario multipart/form-data'
+                UNEXPECTED_FILE_FIELD:
+                  summary: El archivo viene en un campo que no es document
+                  value:
+                    status: error
+                    error: UNEXPECTED_FILE_FIELD
+                    message: Se espera un solo archivo, en el campo document
+                INVALID_DOCUMENT_TYPE:
+                  summary: Tipo de documento ausente o inexistente
+                  value:
+                    status: error
+                    error: INVALID_DOCUMENT_TYPE
+                    message: 'El campo type debe ser uno de: user_document, driver_license'
+                INVALID_ID:
+                  $ref: '#/components/examples/INVALID_ID'
+                BAD_REQUEST:
+                  $ref: '#/components/examples/BAD_REQUEST'
+        '404':
+          description: No existe un usuario con ese identificador.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                USER_NOT_FOUND:
+                  $ref: '#/components/examples/USER_NOT_FOUND'
+        '409':
+          description: El usuario ya tiene 10 documentos.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                DOCUMENT_LIMIT_REACHED:
+                  summary: Cupo de documentos completo
+                  value:
+                    status: error
+                    error: DOCUMENT_LIMIT_REACHED
+                    message: Un usuario puede tener hasta 10 documentos
+        '413':
+          $ref: '#/components/responses/FileTooLarge'
+        '415':
+          $ref: '#/components/responses/InvalidFileType'
+        '500':
+          $ref: '#/components/responses/UploadServerError'

@@ -43,6 +43,13 @@ components:
         `delivery_proof` en `uploads/proofs`.
       enum: [user_document, driver_license, delivery_proof]
 
+    UserDocumentType:
+      type: string
+      description: |
+        Tipos de documento que admite un usuario: `user_document` (documento de identidad u
+        otro documento personal) y `driver_license` (licencia de conducir).
+      enum: [user_document, driver_license]
+
     # ---------- Respuestas ----------
     SuccessResponse:
       type: object
@@ -138,6 +145,18 @@ components:
         size: 48213
         type: user_document
         uploadedAt: '2026-12-07T10:15:42.270Z'
+
+    UserDocumentUpload:
+      type: object
+      description: Formulario `multipart/form-data` para subir un documento de un usuario.
+      required: [type, document]
+      properties:
+        type:
+          $ref: '#/components/schemas/UserDocumentType'
+        document:
+          type: string
+          format: binary
+          description: El archivo. PDF, JPEG, PNG o WebP de hasta 5 MB.
 
     # ---------- Usuarios ----------
     User:
@@ -888,6 +907,42 @@ components:
             DATABASE_ERROR:
               $ref: '#/components/examples/DATABASE_ERROR'
 
+    InvalidFileType:
+      description: El archivo no es de un tipo permitido (PDF, JPEG, PNG o WebP).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            INVALID_FILE_TYPE:
+              $ref: '#/components/examples/INVALID_FILE_TYPE'
+
+    FileTooLarge:
+      description: El archivo supera los 5 MB.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            FILE_TOO_LARGE:
+              $ref: '#/components/examples/FILE_TOO_LARGE'
+
+    UploadServerError:
+      description: |
+        No se pudo guardar el archivo o registrar sus metadatos (`UPLOAD_ERROR`; en ese caso el
+        archivo no queda en el servidor), u otra falla del servidor o de la base de datos.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          examples:
+            UPLOAD_ERROR:
+              $ref: '#/components/examples/UPLOAD_ERROR'
+            INTERNAL_SERVER_ERROR:
+              $ref: '#/components/examples/INTERNAL_SERVER_ERROR'
+            DATABASE_ERROR:
+              $ref: '#/components/examples/DATABASE_ERROR'
+
   # Ejemplos de error, con los códigos del diccionario (src/errors/dictionary.js). ROUTE_NOT_FOUND
   # no está aquí: ningún endpoint lo devuelve, así que se explica en la descripción general.
   examples:
@@ -1041,3 +1096,21 @@ components:
         status: error
         error: INTERNAL_SERVER_ERROR
         message: Error interno del servidor
+    INVALID_FILE_TYPE:
+      summary: Tipo de archivo no permitido
+      value:
+        status: error
+        error: INVALID_FILE_TYPE
+        message: 'Tipo de archivo no permitido (text/plain). Tipos permitidos: application/pdf, image/jpeg, image/png, image/webp'
+    FILE_TOO_LARGE:
+      summary: Archivo de más de 5 MB
+      value:
+        status: error
+        error: FILE_TOO_LARGE
+        message: El archivo supera el tamaño máximo permitido de 5 MB
+    UPLOAD_ERROR:
+      summary: No se pudo guardar el archivo
+      value:
+        status: error
+        error: UPLOAD_ERROR
+        message: No fue posible guardar el archivo

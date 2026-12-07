@@ -11,10 +11,19 @@ import { ERRORS } from '../src/errors/index.js';
 import UserModel from '../src/models/user.model.js';
 import DeliveryModel from '../src/models/delivery.model.js';
 import { usersRepository } from '../src/repositories/users.repository.js';
-import { DELIVERY_STATUS, ORDER_STATUS, USER_ROLES } from '../src/constants/index.js';
+import {
+  DELIVERY_STATUS,
+  DOCUMENT_TYPES,
+  ORDER_STATUS,
+  UPLOAD_LIMITS,
+  UPLOAD_MIME_TYPES,
+  USER_DOCUMENT_TYPES,
+  USER_ROLES,
+} from '../src/constants/index.js';
 import { expectError } from './helpers/api.js';
 import { UNKNOWN_ID, validOrder, validProduct, validUser } from './helpers/data.js';
 import { clearDatabase } from './helpers/database.js';
+import { clearUploads, FIXTURES } from './helpers/files.js';
 import { captureLogs } from './helpers/logs.js';
 import { startServer } from './helpers/server.js';
 
@@ -23,6 +32,7 @@ const SRC = fileURLToPath(new URL('../src/', import.meta.url));
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete'];
 const REQUIRED_TAGS = ['Users', 'Orders', 'Deliveries', 'Mocks', 'Logger'];
 const JSON_TYPE = 'application/json';
+const MULTIPART_TYPE = 'multipart/form-data';
 
 /**
  * Convierte un schema de OpenAPI 3.0 en JSON Schema para validar respuestas reales con él.
@@ -79,7 +89,10 @@ describe('Documentación Swagger (/api/docs)', () => {
     logs = captureLogs();
   });
 
-  after(() => logs?.restore());
+  after(() => {
+    logs?.restore();
+    clearUploads();
+  });
 
   /** Comprueba que el status esté documentado para la operación y que el cuerpo cumpla su schema. */
   function expectDocumented(response, method, ruta) {
@@ -210,9 +223,16 @@ describe('Documentación Swagger (/api/docs)', () => {
         const declarados = parameters.filter((p) => p.in === 'path').map((p) => p.name);
         expect(declarados, id).to.have.members(enLaRuta);
 
-        // Todo lo que recibe un cuerpo JSON documenta su forma
+        // Todo lo que recibe un cuerpo documenta su forma: JSON o, en las cargas, un formulario
+        // multipart con un único campo de archivo
         if (['post', 'put', 'patch'].includes(method) && ruta !== '/api/mocks/seed') {
-          expect(operation.requestBody.content[JSON_TYPE].schema, id).to.be.an('object');
+          const { content } = operation.requestBody;
+          if (content[MULTIPART_TYPE]) {
+            const campos = Object.values(content[MULTIPART_TYPE].schema.properties);
+            expect(campos.filter((campo) => campo.format === 'binary'), id).to.have.length(1);
+          } else {
+            expect(content[JSON_TYPE].schema, id).to.be.an('object');
+          }
         }
       }
     });
@@ -361,7 +381,7 @@ describe('Documentación Swagger (/api/docs)', () => {
       // al repartidor libre (antes de la carga de datos de prueba, que ocupa a los disponibles)
       const turno = ({ ruta }) => (ruta.startsWith('/api/mocks') ? 2 : Number(ruta.endsWith('/status')));
       const conCuerpo = operationsOf(resolved)
-        .filter(({ operation }) => operation.requestBody)
+        .filter(({ operation }) => operation.requestBody?.content[JSON_TYPE])
         .sort((a, b) => turno(a) - turno(b));
 
       expect(conCuerpo).to.have.length(8);
@@ -375,6 +395,57 @@ describe('Documentación Swagger (/api/docs)', () => {
 
         expect(response.status, `${id}: ${JSON.stringify(response.body)}`).to.be.within(200, 299);
         expectDocumented(response, method, ruta);
+      }
+    });
+
+    it('los endpoints de carga están documentados como multipart/form-data y aceptan ese formulario', async () => {
+      const cliente = await crearCliente();
+      const pedido = await crear('/api/orders', validOrder(cliente._id));
+      const ids = { uid: cliente._id, oid: pedido._id };
+      const cargas = operationsOf(resolved).filter(
+        ({ operation }) => operation.requestBody?.content[MULTIPART_TYPE],
+      );
+
+      expect(cargas.map(({ id }) => id)).to.have.members(['POST /api/users/{uid}/documents']);
+      for (const { id, ruta, method, operation } of cargas) {
+        const { schema, encoding } = operation.requestBody.content[MULTIPART_TYPE];
+        let peticion = request(app)[method](ruta.replace(/\{(\w+)\}/g, (_, nombre) => ids[nombre]));
+
+        // La petición se arma solo con lo documentado: el campo del archivo y los obligatorios
+        for (const [campo, definicion] of Object.entries(schema.properties)) {
+          if (definicion.format === 'binary') {
+            expect(schema.required, id).to.include(campo);
+            expect(encoding[campo].contentType.split(', '), id).to.deep.equal(Object.keys(UPLOAD_MIME_TYPES));
+            peticion = peticion.attach(campo, FIXTURES.PDF);
+          } else if (schema.required.includes(campo)) {
+            peticion = peticion.field(campo, definicion.enum[0]);
+          }
+        }
+        const response = await peticion;
+
+        expect(response.status, `${id}: ${JSON.stringify(response.body)}`).to.equal(200);
+        expectDocumented(response, method, ruta);
+        expect(operation.description, id).to.include('Campo del archivo').and.include('5 MB');
+      }
+    });
+
+    it('la documentación de las cargas usa los tipos, tamaños y topes reales', async () => {
+      const { schemas } = resolved.components;
+
+      expect(schemas.DocumentType.enum).to.deep.equal(Object.values(DOCUMENT_TYPES));
+      expect(schemas.UserDocumentType.enum).to.deep.equal([...USER_DOCUMENT_TYPES]);
+      expect(schemas.User.properties.documents.maxItems).to.equal(UPLOAD_LIMITS.MAX_USER_DOCUMENTS);
+      expect(schemas.Document.properties.mimeType.enum).to.deep.equal(Object.keys(UPLOAD_MIME_TYPES));
+      expect(schemas.Document.properties.size.maximum).to.equal(UPLOAD_LIMITS.MAX_FILE_SIZE);
+      // Cada tipo de documento de usuario documentado se acepta
+      const cliente = await crearCliente();
+      for (const type of schemas.UserDocumentType.enum) {
+        const response = await request(app)
+          .post(`/api/users/${cliente._id}/documents`)
+          .field('type', type)
+          .attach('document', FIXTURES.PNG);
+        expect(response.status, type).to.equal(200);
+        expectDocumented(response, 'post', '/api/users/{uid}/documents');
       }
     });
 
@@ -511,6 +582,43 @@ describe('Documentación Swagger (/api/docs)', () => {
         return cuerpo === undefined ? peticion : peticion.send(cuerpo);
       };
 
+      /** Casos de error comunes a los endpoints de carga de archivos, con la clave de cada uno. */
+      function cargasDe(operacion, { campo, campos, destino, inexistente, tipoInvalido, repository }) {
+        const subir = async (ruta, { en = campo, archivo = FIXTURES.PNG, opciones, extra = {} } = {}) => {
+          let peticion = request(app).post(ruta);
+          for (const [nombre, valor] of Object.entries({ ...campos, ...extra })) {
+            peticion = peticion.field(nombre, valor);
+          }
+          return archivo === null ? peticion : peticion.attach(en, archivo, opciones);
+        };
+        const [codigoInexistente, rutaInexistente] = inexistente;
+        const [objeto, metodo] = repository;
+
+        return {
+          [`${operacion} FILE_REQUIRED`]: async () => subir(await destino(), { archivo: null }),
+          [`${operacion} UNEXPECTED_FILE_FIELD`]: async () => subir(await destino(), { en: 'archivo' }),
+          [`${operacion} INVALID_DOCUMENT_TYPE`]: async () => subir(await destino(), { extra: { type: tipoInvalido } }),
+          [`${operacion} INVALID_FILE_TYPE`]: async () => subir(await destino(), { archivo: FIXTURES.TXT }),
+          [`${operacion} FILE_TOO_LARGE`]: async () =>
+            subir(await destino(), {
+              archivo: Buffer.alloc(UPLOAD_LIMITS.MAX_FILE_SIZE + 1, 1),
+              opciones: { filename: 'grande.pdf', contentType: 'application/pdf' },
+            }),
+          [`${operacion} ${codigoInexistente}`]: () => subir(rutaInexistente),
+          [`${operacion} UPLOAD_ERROR`]: async () => {
+            const original = objeto[metodo];
+            objeto[metodo] = async () => {
+              throw new Error('conexión perdida');
+            };
+            try {
+              return await subir(await destino());
+            } finally {
+              objeto[metodo] = original;
+            }
+          },
+        };
+      }
+
       /** Casos que valen para cualquier endpoint que documente ese código. */
       const GENERALES = {
         INVALID_ID: ({ method, ruta }) => enviar(method, conIds(ruta, 'abc'), method === 'get' ? undefined : {}),
@@ -594,6 +702,23 @@ describe('Documentación Swagger (/api/docs)', () => {
         'POST /api/mocks/seed INVALID_MOCK_AMOUNT': () => enviar('post', '/api/mocks/seed'),
         'POST /api/mocks/generateData INVALID_MOCK_AMOUNT': () =>
           enviar('post', '/api/mocks/generateData', { users: -1 }),
+        ...cargasDe('POST /api/users/{uid}/documents', {
+          campo: 'document',
+          campos: { type: DOCUMENT_TYPES.USER_DOCUMENT },
+          destino: async () => `/api/users/${(await crearCliente())._id}/documents`,
+          inexistente: ['USER_NOT_FOUND', `/api/users/${UNKNOWN_ID}/documents`],
+          tipoInvalido: 'pasaporte',
+          repository: [usersRepository, 'addDocument'],
+        }),
+        'POST /api/users/{uid}/documents DOCUMENT_LIMIT_REACHED': async () => {
+          const destino = `/api/users/${(await crearCliente())._id}/documents`;
+          const subir = () =>
+            request(app).post(destino).field('type', DOCUMENT_TYPES.USER_DOCUMENT).attach('document', FIXTURES.PNG);
+          for (let numero = 1; numero <= UPLOAD_LIMITS.MAX_USER_DOCUMENTS; numero += 1) {
+            expect((await subir()).status, `carga ${numero}`).to.equal(200);
+          }
+          return subir();
+        },
       };
 
       const documentados = documentedErrors().filter(({ value }) => !NO_PROVOCABLES.includes(value.error));

@@ -32,6 +32,12 @@ export class UsersController {
   remove = async (req, res) => {
     sendSuccess(res, await this.#service.remove(req.params.uid));
   };
+
+  // El archivo llega en req.file: lo dejó ahí el middleware de carga que el router pone antes
+  uploadDocument = async (req, res) => {
+    const carga = { file: req.file, type: req.body?.type };
+    sendSuccess(res, await this.#service.addDocument(req.params.uid, carga));
+  };
 }
 
 export const usersController = new UsersController(usersService);

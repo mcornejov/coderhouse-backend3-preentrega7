@@ -2,9 +2,13 @@ import bcrypt from 'bcrypt';
 import { usersRepository } from '../repositories/users.repository.js';
 import { ordersRepository } from '../repositories/orders.repository.js';
 import { deliveriesRepository } from '../repositories/deliveries.repository.js';
+import { documentsService } from './documents.service.js';
 import {
   DEFAULT_USER_ROLE,
   PASSWORD_SALT_ROUNDS,
+  UPLOAD_FIELDS,
+  UPLOAD_LIMITS,
+  USER_DOCUMENT_TYPES,
   USER_LIMITS,
   USER_ROLES,
 } from '../constants/index.js';
@@ -29,14 +33,17 @@ export class UsersService {
   #deliveries;
   #hashPassword;
   #logger;
+  #documents;
 
   /**
    * @param {object} repository objeto con la interfaz de UsersRepository
    * @param {{ ordersRepository: object, deliveriesRepository: object,
-   *   hashPassword?: (password: string) => Promise<string>, logger?: object }} dependencias
+   *   hashPassword?: (password: string) => Promise<string>, logger?: object,
+   *   documents?: object }} dependencias
    *   repositories para saber si un usuario tiene pedidos o entregas, la función de hash
-   *   (se puede reemplazar en pruebas para no pagar el costo de bcrypt) y el destino del
-   *   registro de eventos (por defecto, el logger de la aplicación)
+   *   (se puede reemplazar en pruebas para no pagar el costo de bcrypt), el destino del
+   *   registro de eventos (por defecto, el logger de la aplicación) y el service que guarda
+   *   los archivos subidos (por defecto, el de la aplicación)
    */
   constructor(
     repository,
@@ -45,6 +52,7 @@ export class UsersService {
       deliveriesRepository: deliveries,
       hashPassword = hashWithBcrypt,
       logger = appLogger,
+      documents = documentsService,
     },
   ) {
     this.#repository = repository;
@@ -52,6 +60,7 @@ export class UsersService {
     this.#deliveries = deliveries;
     this.#hashPassword = hashPassword;
     this.#logger = logger;
+    this.#documents = documents;
   }
 
   /**
@@ -165,8 +174,71 @@ export class UsersService {
     const eliminado = await this.#repository.deleteIfAvailable(id);
     if (!eliminado) await this.#throwMissingOrReserved(id, mensaje);
 
+    // Sus archivos ya no pertenecen a nadie: se borran del servidor junto con el usuario
+    await this.#documents.remove(eliminado.documents);
     this.#logger.info(`Usuario eliminado: ${id}`);
     return eliminado;
+  }
+
+  /**
+   * Asocia un documento a un usuario. El archivo ya fue recibido por el middleware de carga y
+   * espera en la carpeta temporal: aquí se valida la petición, el archivo pasa a la carpeta de
+   * su tipo y sus metadatos quedan registrados en el usuario. Si la carga se rechaza o falla,
+   * el archivo no queda en el servidor.
+   *
+   * @param {string} id
+   * @param {{ file?: object, type?: unknown }} carga archivo recibido y tipo de documento
+   * @returns {Promise<object>} el usuario actualizado, con sus documentos
+   * @throws {AppError} INVALID_ID, FILE_REQUIRED, INVALID_DOCUMENT_TYPE, USER_NOT_FOUND,
+   *   DOCUMENT_LIMIT_REACHED o UPLOAD_ERROR
+   */
+  async addDocument(id, { file, type } = {}) {
+    try {
+      this.#assertValidId(id);
+      this.#documents.assertReceived(file, UPLOAD_FIELDS.DOCUMENT);
+      if (!USER_DOCUMENT_TYPES.includes(type)) {
+        throw new AppError(
+          ERRORS.INVALID_DOCUMENT_TYPE,
+          `El campo type debe ser uno de: ${USER_DOCUMENT_TYPES.join(', ')}`,
+        );
+      }
+
+      const usuario = await this.#repository.getById(id);
+      if (!usuario) throw new AppError(ERRORS.USER_NOT_FOUND);
+      this.#assertBelowDocumentLimit(usuario);
+
+      const guardado = await this.#documents.store(file, type, (documento) =>
+        this.#repository.addDocument(id, documento, UPLOAD_LIMITS.MAX_USER_DOCUMENTS),
+      );
+      // El registro no se aplicó: mientras se guardaba el archivo, el usuario fue eliminado u
+      // otra carga completó su cupo de documentos
+      if (!guardado) {
+        this.#found(await this.#repository.getById(id));
+        throw this.#documentLimitError();
+      }
+
+      const { document, result: actualizado } = guardado;
+      // Se registra el nombre generado: el nombre original puede traer datos personales
+      this.#logger.info(
+        `Documento cargado: usuario ${id}, tipo ${type}, archivo ${document.fileName} (${document.size} bytes)`,
+      );
+      return actualizado;
+    } catch (error) {
+      await this.#documents.discard(file);
+      throw error;
+    }
+  }
+
+  #assertBelowDocumentLimit(usuario) {
+    const cantidad = usuario.documents?.length ?? 0;
+    if (cantidad >= UPLOAD_LIMITS.MAX_USER_DOCUMENTS) throw this.#documentLimitError();
+  }
+
+  #documentLimitError() {
+    return new AppError(
+      ERRORS.DOCUMENT_LIMIT_REACHED,
+      `Un usuario puede tener hasta ${UPLOAD_LIMITS.MAX_USER_DOCUMENTS} documentos`,
+    );
   }
 
   #found(usuario) {

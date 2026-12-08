@@ -280,7 +280,8 @@ endpoint de carga, comprueba que se acepte y provoca cada error documentado.
 - **Sin transacciones.** Guardar el archivo y registrar sus metadatos son dos pasos: si el segundo
   falla, el primero se deshace. Si el proceso se detiene entre ambos, o la base aplica la
   escritura pero su respuesta se pierde, el archivo y su registro pueden quedar desfasados. Lo
-  que quede a medias en `uploads/tmp` se borra en el siguiente arranque.
+  que quede a medias en `uploads/tmp` se borra al iniciar el servidor, una vez que tiene más de
+  una hora: un archivo más reciente puede ser la carga en curso de otra instancia.
 - **Datos anteriores.** Los usuarios y pedidos creados con una entrega anterior responden sin
   `documents` ni `proof` hasta su primera carga.
 
@@ -294,7 +295,7 @@ pnpm install   # o: npm install
 pnpm test      # o: npm test
 ```
 
-Termina con `380 passing` y recorre el 99 % de las líneas de `src/` (`pnpm coverage`).
+Termina con `399 passing` y recorre el 99 % de las líneas de `src/` (`pnpm coverage`).
 `pnpm test:api` ejecuta solo los tests funcionales (`tests/*.test.js`) y `pnpm test:unit`, las
 pruebas sin HTTP (`tests/unit/`).
 

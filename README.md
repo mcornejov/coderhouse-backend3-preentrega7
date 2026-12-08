@@ -295,7 +295,7 @@ pnpm install   # o: npm install
 pnpm test      # o: npm test
 ```
 
-Termina con `399 passing` y recorre el 99 % de las líneas de `src/` (`pnpm coverage`).
+Termina con `400 passing` y recorre el 99 % de las líneas de `src/` (`pnpm coverage`).
 `pnpm test:api` ejecuta solo los tests funcionales (`tests/*.test.js`) y `pnpm test:unit`, las
 pruebas sin HTTP (`tests/unit/`).
 
